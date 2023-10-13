@@ -1,4 +1,4 @@
-from .data_set import DataSet
+from data_analysis.basic import DataSet
 
 class LPRH(DataSet):
     _base_map = {

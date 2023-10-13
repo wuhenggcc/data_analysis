@@ -4,10 +4,9 @@ import os
 import matplotlib.pyplot as plt
 from matplotlib import cm
 
-from .general_plot_functions import axes_default, check_iter
-from .raw_data import RawData
-from .data_set import DataSet
-from .physical_number import PhysNum, PhysVar, PhysUnit, Scale
+from data_analysis.general import axes_default, check_iter
+from data_analysis.basic import RawData, DataSet
+from data_analysis.quantity import PhysNum, PhysVar, PhysUnit, Scale
 
 
 class MappingData(DataSet):

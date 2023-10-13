@@ -1,39 +1,10 @@
-from pandas import DataFrame
-
-_var_cols = ['variable',    'abbr',     'unit',     'latex'     ]
-#----------------------------------------------------------------------
-_var_map = [['resistance',          'R',        'Ohm',      '\\Omega'   ],
-            ['field',               'B',        'T',        'T'         ],
-            ['field',               'B',        'Oe',       'Oe'        ],
-            ['Magnetoresistance',   'MR',       '%',        '\\%'       ],
-            ['time',                't',        's',        's'         ],
-            ['time',                't',        'sec',      's'         ],
-            ['current',             'I',        'A',        'A'         ],
-            ['voltage',             'V',        'V',        'V'         ],
-            ['frequency',           'f',        'Hz',       'Hz'        ],
-            ['phase',               'phase',    'deg',      '\\deg'     ],
-            ['phase',               'phase',    'deg.',     '\\deg'     ],
-            ['temperature',         'T',        'K',        'K'         ],
-            ['a.u.',                'au',       'a.u.',     ''          ],]
-#----------------------------------------------------------------------
-_var_map = DataFrame(_var_map, columns=_var_cols)
+import pandas as pd
+import os
 
 class Scale():
-    _scale_cols = ['prefix',    'value',    'power',    'index' ]
-    #----------------------------------------------------------------------
-    _scale_map = [['T',         1e12,       12,         4       ],
-                ['G',         1e9,        9,          3       ],
-                ['M',         1e6,        6,          2       ],
-                ['k',         1e3,        3,          1       ],
-                ['',          1,          0,          0       ],
-                ['m',         1e-3,       -3,         -1      ],
-                ['u',         1e-6,       -6,         -2      ],
-                ['n',         1e-9,       -9,         -3      ],
-                ['p',         1e-12,      -12,        -4      ],
-                ['f',         1e-15,      -15,        -5      ],]
-    #----------------------------------------------------------------------
-    _scale_map = DataFrame(_scale_map, columns=_scale_cols)
-    _scale_map = _scale_map.set_index('index')
+    current_directory = os.path.dirname(os.path.abspath(__file__))
+    scale_map_path = os.path.join(current_directory, '..', 'constants', 'scale_map.json')
+    _scale_map = pd.read_json(scale_map_path)
 
     def __init__(self, idx: int) -> None:
         self._index = idx
@@ -62,8 +33,8 @@ class Scale():
 
 
     def _get_all(self):
-        self._scale = Scale._scale_map['prefix'][self._index]
-        self._ratio = Scale._scale_map['value'][self._index]
+        self._scale = Scale._scale_map.loc[self._index, 'prefix']
+        self._ratio = Scale._scale_map.loc[self._index, 'value']
 
     @property
     def scale(self):
@@ -86,7 +57,7 @@ class Scale():
     
     def __repr__(self) -> str:
         return self._scale
-    
+    """
     def __add__(self, other):
         new_scale = self._index + other._index
         new_scale = Scale(new_scale)
@@ -96,7 +67,8 @@ class Scale():
         new_scale = self._index - other._index
         new_scale = Scale(new_scale)
         return new_scale
-    
+    """
+
     def __ge__(self, other):
         if self._index >= other._index:
             return True
@@ -115,51 +87,60 @@ class Scale():
         else:
             return False
     
+    def __mul__(self, other):
+        new_scale = self._index + other._index
+        new_scale = Scale(new_scale)
+        return new_scale
+    
     def __truediv__(self, other):
         new_scale = self._index - other._index
         new_scale = Scale(new_scale)
         return new_scale
 
 class PhysVar():
+    current_directory = os.path.dirname(os.path.abspath(__file__))
+    variable_map_path = os.path.join(current_directory, '..', 'constants', 'variable_map.json')
+    _var_map = pd.read_json(variable_map_path, orient='records', lines=True)
+
     def __init__(self, idx) -> None:
         self._index = idx
         self._check()
         self._get_all()
     
     def _check(self):
-        if self._index not in _var_map.index.values:
-            raise ValueError(f"Can't convert {self._index} to PhysVar, only support [{_var_map.index.values}]")
+        if self._index not in PhysVar._var_map.index.values:
+            raise ValueError(f"Can't convert {self._index} to PhysVar, only support [{PhysVar._var_map.index.values}]")
     
     @classmethod
     def from_var(cls, var_str):
-        if var_str in _var_map['variable'].values:
-            temp_idx = _var_map.loc[_var_map['variable']==var_str].index[0].item()
+        if var_str in PhysVar._var_map['variable'].values:
+            temp_idx = PhysVar._var_map.loc[PhysVar._var_map['variable']==var_str].index[0].item()
             return cls(temp_idx)
         else:
-            raise ValueError(f"Can't convert {var_str} to PhysVar, only support [{_var_map['variable'].values}]")
+            raise ValueError(f"Can't convert {var_str} to PhysVar, only support [{PhysVar._var_map['variable'].values}]")
     
     @classmethod
     def from_abvar(cls, abvar_str):
-        if abvar_str in _var_map['abbr'].values:
-            temp_idx = _var_map.loc[_var_map['abbr']==abvar_str].index.item()
+        if abvar_str in PhysVar._var_map['abbr'].values:
+            temp_idx = PhysVar._var_map.loc[PhysVar._var_map['abbr']==abvar_str].index.item()
             return cls(temp_idx)
         else:
-            raise ValueError(f"Can't convert {abvar_str} to PhysVar, only support [{_var_map['abbr'].values}]")
+            raise ValueError(f"Can't convert {abvar_str} to PhysVar, only support [{PhysVar._var_map['abbr'].values}]")
     
     @classmethod
     def from_unit(cls, unit_str):
-        if unit_str in _var_map['unit'].values:
-            temp_idx = _var_map.loc[_var_map['unit']==unit_str].index.item()
+        if unit_str in PhysVar._var_map['unit'].values:
+            temp_idx = PhysVar._var_map.loc[PhysVar._var_map['unit']==unit_str].index.item()
             #print(temp_idx)
             return cls(temp_idx)
         else:
-            raise ValueError(f"Can't convert {unit_str} to PhysVar, only support [{_var_map['unit'].values}]")
+            raise ValueError(f"Can't convert {unit_str} to PhysVar, only support [{PhysVar._var_map['unit'].values}]")
     
     def _get_all(self):
-        self._var = _var_map['variable'][self._index]
-        self._abvar = _var_map['abbr'][self._index]
-        self._unit = _var_map['unit'][self._index]
-        self._latex = _var_map['latex'][self._index]
+        self._var = PhysVar._var_map['variable'][self._index]
+        self._abvar = PhysVar._var_map['abbr'][self._index]
+        self._unit = PhysVar._var_map['unit'][self._index]
+        self._latex = PhysVar._var_map['latex'][self._index]
     
     @property
     def var(self):
