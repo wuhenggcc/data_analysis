@@ -1,0 +1,399 @@
+import pandas as pd
+import numpy as np
+import os
+import matplotlib.font_manager as fm
+import matplotlib.pyplot as plt
+
+from .raw_data import RawData
+from .physical_number import PhysNum, PhysVar, PhysUnit, Scale
+from .general_plot_functions import make_colors, check_iter, axes_default
+
+class DataSet():
+    def __init__(self, data_set) -> None:
+        self.data_set = data_set
+        self.set_colors(len(self.data_set.index))
+        self._meta = {}
+        self._meta['units'] = {}
+        self._meta['colors'] = {}
+        self._meta['datakey']='data'
+    
+    @classmethod
+    def from_filepath(cls, filepath):
+        data_set = {}
+        data_set['filename'] = []
+        data_set['data'] = []
+        for filename in os.listdir(filepath):
+            if filename.endswith('.dat'):
+                data_set['filename'].append(filename[:-4])
+                tempdata = RawData.from_file(filepath, filename)
+                data_set['data'].append(tempdata)
+        data_set = pd.DataFrame(data_set)
+        return cls(data_set)
+    
+    @property
+    def ds(self):
+        return self.data_set
+    
+    @property
+    def meta(self):
+        """1. ['units']: store units information of some columns"""
+        return self._meta
+
+    @property
+    def data_key(self):
+        return self._meta['datakey']
+    
+    @data_key.setter
+    def data_key(self, newkey):
+        if newkey in self.data_set.columns:
+            self._meta['datakey'] = newkey
+        else:
+            raise KeyError(f'{newkey} is not the columns of the dataset.')
+    
+    def reg_unit(self, key, unit):
+        self._meta['units'][key] = unit
+
+    def del_row(self, rows, inverse=False):
+        temprows = check_iter(rows)
+        if inverse:
+            rows = list(range(self.ds.index.size))
+            for drow in temprows:
+                rows.remove(drow)
+            droprow = [self.ds.index[row] for row in rows]
+        else:
+            droprow = [self.ds.index[row] for row in temprows]
+        temp_data_set = self.data_set.drop(droprow)
+        temp_data_set = temp_data_set.reset_index(drop=True)
+        return DataSet(temp_data_set)
+
+    def del_column(self, cols, inverse=False, replace=False):
+        tempcols = check_iter(cols)
+        if inverse:
+            cols = list(range(self.ds.columns.size))
+            for dcol in tempcols:
+                cols.remove(dcol)
+            dropcol = [self.ds.columns[col] for col in cols]
+        else:
+            dropcol = [self.ds.columns[col] for col in tempcols]
+        temp_data_set = self.data_set.drop(columns=dropcol)
+        if replace:
+            self.data_set = temp_data_set
+        if replace:
+            self.data_set = temp_data_set
+        return DataSet(temp_data_set)
+
+    def get_info(self, key, col, rows=None, start=0, end=None, string=False):
+        """
+        extra information from the filename column.
+        -----------------------------------------------------------
+        example:
+            filename	                        data	        
+        0	NbRing06_008_IVmap_I16_V23_3K_f-5	RawData instance
+
+        get_info('field', 6, 1):
+        
+        the filename will be split by '_' to several segments,
+        this method will take the 6th one, which is 'f-5' in this
+        case, then 1 means it will extract info from the 1th character
+        from this string, which is '-5' in this case. Parameter "end"
+        can also be specified, which means the end index of the 
+        extracted string
+        
+          | filename                          | data             | field
+        0 | NbRing06_008_IVmap_I16_V23_3K_f-5 | RawData instance | -5.0
+        """
+        new_col = ['' for idx in range(self.data_set.shape[0])]
+        if rows is None:
+            rows = self.data_set.index
+        else:
+            rows = check_iter(rows)
+        for row in rows:
+            info = self.data_set['filename'][row].split('_')[col]
+            if end is None:
+                new_element = info[start:]
+            else:
+                new_element = info[start:end]
+            #print(new_element)
+            if string:
+                new_col[row] = str(new_element)
+                continue
+            try:
+                new_col[row] = PhysNum.from_str(new_element)
+            except ValueError:
+                new_col[row] = str(new_element)
+        try:
+            keyinfo = PhysVar.from_var(key)
+            self.reg_unit(key, keyinfo.unit)
+        except ValueError:
+            pass
+        self.data_set[key] = new_col
+    
+    def add_info(self, key, col, rows=None, start=0, end=None):
+        if key not in self.data_set.columns:
+            raise KeyError(r'can only add info to an exist key.')
+        else:
+            rows = check_iter(rows)
+            for row in rows:
+                info = self.data_set['filename'][row].split('_')[col]
+                if end is None:
+                    new_element = info[start:]
+                else:
+                    new_element = info[start:end]
+                self.data_set.loc[row, key] = PhysNum.from_str(new_element)
+    
+    def set_info(self, key, rows, info, string=False):
+        if key not in self.data_set.columns:
+            raise KeyError(r'can only add info to an exist key.')
+        else:
+            rows = check_iter(rows)
+            for row in rows:
+                if string:
+                    self.data_set.loc[row, key] = str(info)
+                else:
+                    self.data_set.loc[row, key] = PhysNum.from_str(info)
+
+    def sort(self, cols, **kwargs):
+        cols = check_iter(cols)
+        keys = []
+        for col in cols:
+            keys.append(self.data_set.columns[col])
+        self.data_set = self.data_set.sort_values(by = keys, ignore_index=True, **kwargs)
+
+    def show(self, row, xcol, ycol, plottype='xy',colors=None, **kwargs):
+        """
+        plottype options:
+            'iv': add zero lines at both x and y axis
+            'ivflip': filp the -x to x while remaining the -y values
+        supported keyword arguments:
+            mask_ol: (default: False)
+            ol_threshold: (default: 1e35)
+        """
+        self.fig, ax = self.data_set[self.data_key][row].show(xcol, ycol, plottype, colors, **kwargs)
+        return self.fig, ax
+
+    def add_show(self, ax, row, xcol, ycol, **kwargs):
+        """
+        supported keyword arguments:
+        mask_ol: (default: False)
+        ol_threshold: (default: 1e35)
+        """
+        self.data_set[self.data_key][row].add_show(ax, xcol, ycol, **kwargs)
+    
+    def add_twin(self, ax, row, xcol, ycol, colors=None, **kwargs):
+        """
+        supported keyword arguments:
+        mask_ol: (default: False)
+        ol_threshold: (default: 1e35)
+        """
+        ax2 = self.data_set[self.data_key][row].add_twin(ax, xcol, ycol, colors, **kwargs)
+        return ax2
+
+    def shows(self, rows, xcol, ycol, plottype=None, colors = None, **kwargs):
+        """
+        supported keyword arguments:
+        mask_ol: (default: False)
+        ol_threshold: (default: 1e35)
+        """
+        self.fig, ax = plt.subplots()
+        self.fig.set_size_inches(5,5)
+        if plottype == 'iv':
+            ax.axhline(y=0, color='grey', ls='--')
+            ax.axvline(x=0, color='grey', ls='--')
+        rows = check_iter(rows)
+        if colors is None:
+            colors=self.colors
+        for ridx, row in enumerate(rows):
+            if 'label' in self.data_set.columns:
+                templabel = self.data_set['label'][row]
+            else:
+                templabel = None
+            self.data_set[self.data_key][row].plot_simple(ax, xcol, ycol, label=templabel, color=colors[ridx], **kwargs)
+            
+        self.set_axis_labels(rows[-1], ax, xcol, ycol)
+        axes_default(ax)
+        return self.fig, ax
+    
+    def add_shows(self, ax, rows, xcol, ycol, colors = None, **kwargs):
+        """
+        supported keyword arguments:
+        mask_ol: (default: False)
+        ol_threshold: (default: 1e35)
+        """
+        rows = check_iter(rows)
+        if colors is None:
+            for row in rows:
+                self.data_set[self.data_key][row].plot_simple(ax, xcol, ycol, self.data_set['label'][row], color=self.colors[row], **kwargs)
+        else:
+            for ridx, row in enumerate(rows):
+                self.data_set[self.data_key][row].plot_simple(ax, xcol, ycol, self.data_set['label'][row], color=colors[ridx], **kwargs)
+    
+    def create_labels(self, infos, rows=None, prefix=None, suffix=None, new_scale=None, digits=None, infoprefix=None, infosuffix=None):
+        """too complicate"""
+        if 'label' not in self.ds.columns:
+            labels = ['' for idx in self.ds.index]
+            self.ds['label'] = labels    
+        if prefix is None:
+            prefix = ''
+        else:
+            prefix += '_'
+        if suffix is None:
+            suffix = ''
+        else:
+            suffix = suffix
+        infos = check_iter(infos)
+        if new_scale is None:
+            new_scale = [None for i in range(len(infos))]
+        else:
+            new_scale = check_iter(new_scale)
+        if infoprefix is None:
+            infoprefix = [None for i in range(len(infos))]
+        else:
+            infoprefix = check_iter(infoprefix)
+        if infosuffix is None:
+            infosuffix = [None for i in range(len(infos))]
+        else:
+            infosuffix = check_iter(infosuffix)
+        if digits is None:
+            digits = [None for i in range(len(infos))]
+        else:
+            digits = check_iter(digits)
+        if rows is None:
+            rows = self.data_set.index.tolist()
+        else:
+            rows = check_iter(rows)
+        for idx in self.data_set.index:
+            if idx not in rows:
+                continue
+            label = prefix
+            for info_idx, info in enumerate(infos):
+                item = self.data_set.loc[idx, self.data_set.columns[info]]
+                if isinstance(item, PhysNum):
+                    label = label + item.output(new_scale[info_idx], digits[info_idx], infoprefix[info_idx], infosuffix[info_idx]) +'_'
+                elif isinstance(item, str):
+                    label = label + item+'_'
+            if suffix == '':
+                label = label[:-1] + suffix
+            else:
+                label += suffix
+            self.data_set['label'][idx] = label
+
+    def set_labels(self, row, new_label):
+        self.data_set.loc[row, 'label'] = new_label
+
+    def set_axis_labels(self, row, ax, xcol=None, ycol=None, xlabel=None, ylabel=None):
+        self.data_set.loc[row, self.data_key].set_axis_labels(ax, xcol, ycol, xlabel, ylabel)
+
+    def set_colors(self, nums=None, colormap='rainbow'):
+        if nums is None:
+            nums = len(self.data_set.index)
+        self.colors = make_colors(colormap, nums)
+
+    def save_fig(self, filepath, filename, fig_type=None):
+        if not os.path.exists(filepath):
+            print("Created new folder: "+filepath)
+            os.makedirs(filepath)
+        if fig_type is None:
+            fig_type = [0]
+        elif isinstance(fig_type, int):
+            fig_type = [fig_type]
+        fig_type_list = ['.png', '.pdf', '.eps','.svg']
+        for i in fig_type:
+            targetname = filepath+'\\'+filename+fig_type_list[i]
+            self.fig.savefig(targetname, bbox_inches='tight', transparent=True, dpi=700)
+
+    def batch_set(self, rows, func, col, item=None, **kwargs):
+        """
+        supported func parameters:
+        1. 'set_label':
+        2. 'set_unit':
+        3. 'rescale':
+        4. 'auto_scale':
+        5. 'del_column':
+        6. 'gen_label':
+            kwargs parameters: prefix, suffix, labels
+        """
+        if isinstance(rows, str) and rows == 'all':
+            rows = self.data_set.index
+        else:
+            rows = check_iter(rows)
+        for row in rows:
+            self.data_set.loc[row, self.data_key].set(func, col, item, **kwargs)
+    
+    def show_legend(self, ax, **kwargs):
+        frameon = kwargs.get('frameon')
+        fontsize = kwargs.get('fontsize')
+        if frameon is None:
+            kwargs['frameon'] = False
+        else:
+            kwargs['frameon'] = frameon
+        if fontsize is None:
+            kwargs['fontsize'] = 11
+        else:
+            kwargs['fontsize'] = fontsize
+        ft = fm.FontProperties(family='Arial',size=kwargs['fontsize'])
+        ax.legend(prop=ft, **kwargs)
+
+    def auto_scale_info(self, datacol, new_scale=None, digits=None):
+        key = self.data_set.columns[datacol]
+        current_unit = PhysUnit.from_str(self._meta['units'][key])
+        if new_scale is None:
+            temp_num = max(abs(self.data_set.iloc[:,datacol].max().rvalue), abs(self.data_set.iloc[:,datacol].min().rvalue))
+            temp_num = PhysNum.from_str(temp_num)
+            prev_temp_num_scale = temp_num.scale
+            temp_num.auto_scale()
+            self.data_set.iloc[:,datacol] = self.data_set.iloc[:,datacol] / (temp_num.scale-prev_temp_num_scale).ratio
+            new_unit_scale = temp_num.scale - prev_temp_num_scale + current_unit.scale
+        else:
+            new_unit_scale = Scale.from_prefix(new_scale)
+            self.data_set.iloc[:,datacol] = self.data_set.iloc[:,datacol] / (new_unit_scale-current_unit.scale).ratio
+        if (digits is not None) and (digits > 0):
+            for num in self.data_set.iloc[:,datacol]:
+                num._value = round(num._value, digits)
+        current_unit.scale = new_unit_scale
+        self._meta['units'][key] = current_unit.unit
+    
+    def rescale_info(self, datacol, new_scale):
+        for idx in self.data_set.index:
+            self.data_set.iloc[idx, datacol].rescale(new_scale)
+
+    def get_column(self, rowx=0, coly=None):
+        if coly is None:
+            coly = self.data_key
+            print(self.data_set.loc[rowx,'filename'])
+            return self.data_set.loc[rowx, coly].columns
+        else:
+            print(self.data_set.loc[rowx,'filename'])
+            return self.data_set.iloc[rowx, coly].columns
+    
+    def cal_res(self, rows, colv, current, key='res', unit='Ohm', label=None):
+        rows = check_iter(rows)
+        for row in rows:
+            self.data_set.loc[row, self.data_key].cal_res(colv, current, key, unit, label)
+    
+    def __add__(self, other):
+        if not isinstance(other, DataSet):
+            raise TypeError(f"{other} is not DataSet type!")
+        else:
+            new_data_set = pd.concat([self.data_set, other.data_set], ignore_index=True)
+            return DataSet(new_data_set)
+
+    def align_data(self, rows, ref_row, cols, inverse=False, data_key='data'):
+        """
+        have a potential bug: the columns can still be in different orders
+        """
+        raw_data_key = data_key
+        aligned_data = []
+        tempcols = check_iter(cols)
+        rows = check_iter(rows)
+        rows = list(rows)
+        tempkeys = []
+        for col in tempcols:
+            tempkeys.append(self.data_set.loc[ref_row, raw_data_key].data.columns[col])
+        for idx in self.data_set.index:
+            if idx in rows:
+                #print(idx)
+                aligned_data.append(self.data_set.loc[idx, raw_data_key].del_column(tempkeys, inverse, True))
+            else:
+                aligned_data.append('')
+        self.data_set['aligned_data'] = aligned_data
+        self.data_key='aligned_data'

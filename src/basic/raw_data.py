@@ -1,0 +1,458 @@
+import pandas as pd
+import numpy as np
+import matplotlib.pyplot as plt
+import matplotlib.font_manager as fm
+import os
+
+from .general_data_functions import read_data
+from .general_plot_functions import axes_default, check_iter
+from .physical_number import PhysNum, PhysUnit, Scale
+
+class RawData():
+    def __init__(self, raw_data: pd.DataFrame) -> None:
+        self.data = raw_data
+        self._trim_columns()
+        self._create_columns()
+
+    @classmethod
+    def from_file(cls, filepath, filename, title_line=0, data_line=1, dialect=None):
+        data = read_data(filepath, filename, title_line, data_line, dialect)
+        return cls(data)
+
+    def del_column(self, cols, inverse=False, key=False):
+        tempcols = check_iter(cols)
+        if inverse:
+            if key:
+                dropcol = self.data.columns.tolist()
+                for dcol in tempcols:
+                    dropcol.remove(dcol)
+            else:
+                cols = list(range(self.data.columns.size))
+                for dcol in tempcols:
+                    cols.remove(dcol)
+                dropcol = [self.data.columns[col] for col in cols]
+        else:
+            if key:
+                dropcol = tempcols
+            else:
+                dropcol = [self.data.columns[col] for col in cols]
+        temp_data = self.data.drop(columns=dropcol)
+        new_data = RawData(temp_data)
+        return new_data
+        #self.update_columns()
+    
+    def swap_columns(self, cols):
+        pass
+    
+    def _trim_columns(self):
+        #self._columns = list(self.data.columns)
+        self.temp_column_keys = []
+        for column_key in self.data.columns:
+            self.temp_column_keys.append(column_key.split('(')[0].strip(' '))
+        #self.data.columns = column_keys
+
+    def _create_columns(self):
+        units = [column_key.split('(')[1].split(')')[0].strip(' ') for column_key in self.data.columns]
+        units = map(PhysUnit.from_str, units)
+        self._columns = {
+            'full': list(self.data.columns),
+            'short': self.temp_column_keys,
+            'unit': units,
+            'label': [''*i for i in range(len(self.data.columns))]
+        }
+        #print(self._columns)
+        self._columns = pd.DataFrame(self._columns)
+
+    def set_label(self, col, new_label):
+        self._columns['label'][col] = new_label
+    
+    def set_unit(self, col, new_unit):
+        self._columns['unit'][col] = PhysUnit.from_str(new_unit)
+
+    def set_column(self, key, idx, text):
+        self._columns[key][idx]=text
+
+    def update_columns(self):
+        temp_columns = {}
+        temp_columns['full'] = []
+        drop_list = []
+        for column_key in self.data.columns:
+            if column_key not in self._columns['full'].values:
+                temp_columns['full'].append(column_key)
+                temp_columns['unit']= PhysUnit.from_str(column_key.split('(')[1].split(')')[0].strip(' '))
+                temp_columns['short'] = column_key.split('(')[0].strip(' ')
+        for idx in self._columns.index:
+            if (self._columns.loc[idx, 'full'] not in self.data.columns) and (self._columns.loc[idx, 'short'] not in self.data.columns):
+                drop_list.append(idx)
+        if len(temp_columns):
+            temp_columns = pd.DataFrame(temp_columns)
+            #print(temp_columns)
+            self._columns = pd.concat([self._columns, temp_columns], ignore_index=True)
+            self._columns = self._columns.fillna('')
+        if len(drop_list):
+            self._columns = self._columns.drop(drop_list)
+            self._columns = self._columns.reset_index(drop=True)
+            self._columns = self._columns.fillna('')
+    
+    def _verify_columns(self):
+        for idx in self._columns.index:
+            full_unit = self._columns.loc[idx, 'full'].split('(')[1].split(')')[0].strip(' ')
+            unit_unit = str(self._columns.loc[idx, 'unit'])
+            if full_unit != unit_unit:
+                self._columns.loc[idx, 'full'] = self._columns.loc[idx, 'full'].split('(')[0] + f"({unit_unit})"
+        self.data.columns = self._columns['full']
+
+    @property
+    def columns(self):
+        return self._columns
+    
+    def auto_scale(self, cols: int|list, new_scale=None):
+        #bug: the scale of different columns with same variables are not aligned
+        #print("Please make not to plot two columns with different unit scales in a same plot! There's a bug here.")
+        cols = check_iter(cols)
+        #keys = self._get_keys(cols)
+        new_scales = []
+        for col in cols:
+            temp_num = self.data.iloc[:,col].abs().max()
+            temp_num = PhysNum.from_str(temp_num)
+            prev_temp_num_scale = temp_num.scale
+            temp_num.auto_scale()
+            self.data.iloc[:,col] = self.data.iloc[:,col] / (temp_num.scale-prev_temp_num_scale).ratio
+            new_unit_scale = temp_num.scale - prev_temp_num_scale + self._columns['unit'][col].scale
+            self.set_unit(col, str(new_unit_scale.scale)+str(self._columns['unit'][col]._var.unit))
+        self._verify_columns()
+            
+    def rescale(self, cols, new_scale):
+        cols = check_iter(cols)
+        #keys = self._get_keys(cols)
+        new_scale = Scale.from_prefix(new_scale)
+        for idx, col in enumerate(cols):
+            self.data.iloc[:,col] = self.data.iloc[:,col] / (new_scale-self._columns['unit'][col].scale).ratio
+            #print(str(new_scale.scale)+str(self._columns['unit'][col]))
+            self.set_unit(col, str(new_scale.scale)+self._columns['unit'][col]._var.unit)
+        self._verify_columns()
+
+    def show(self, xcol, ycol, plottype='xy', colors=None, **kwargs):
+        xkeys = check_iter(xcol)
+        ykeys = check_iter(ycol)
+        if len(xkeys) != len(ykeys):
+            raise ValueError(f"x ({len(xkeys)}) have different shape with y ({len(ykeys)}).")
+        self.fig, ax = plt.subplots()
+        self.fig.set_size_inches(5,5)
+        match plottype:
+            case 'xy':
+                func = self.plot_xy
+            case 'iv'|'IV':
+                func = self.plot_iv
+            case 'ivflip':
+                func = self.plot_ivflip
+            case _:
+                raise ValueError(f"{plottype} is not supported!")
+        if colors is None:
+            for idx in range(len(xkeys)):
+                func(ax, xkeys[idx], ykeys[idx], **kwargs)
+        else:
+            if isinstance(colors, tuple):
+                colors=[colors]
+            for idx in range(len(xkeys)):
+                func(ax, xkeys[idx], ykeys[idx], color=colors[idx], **kwargs)
+        axes_default(ax)
+        #plt.show()
+        return self.fig, ax
+
+    def add_show(self, ax, xcol, ycol, **kwargs):
+        """
+        colors:
+        labels:
+        """
+        xcol = check_iter(xcol)
+        ycol = check_iter(ycol)
+        if len(xcol) != len(ycol):
+            raise ValueError(f"x ({len(xcol)}) have different shape with y ({len(ycol)}).")
+        templabels = kwargs.get('labels')
+        colors = kwargs.get('colors')
+        defaultlabel, labels = self._check_batch_params(templabels)
+        defaultcolor, colors = self._check_batch_params(colors)
+        if defaultcolor:
+            for idx in range(len(xcol)):
+                if defaultlabel:
+                    try:
+                        label = kwargs['label']
+                    except KeyError:
+                        try:
+                            kwargs['label'] = self._columns.loc[ycol[idx], 'label']
+                        except KeyError:
+                            kwargs['label'] = None
+                else:
+                    kwargs['label'] = labels[idx]
+                self.plot_simple(ax, xcol[idx], ycol[idx], **kwargs)
+        else:
+            for idx in range(len(xcol)):
+                if defaultlabel:
+                    try:
+                        label = kwargs['label']
+                    except KeyError:
+                        try:
+                            kwargs['label'] = self._columns.loc[ycol[idx], 'label']
+                        except KeyError:
+                            kwargs['label'] = None
+                else:
+                    kwargs['label'] = labels[idx]
+                self.plot_simple(ax, xcol[idx], ycol[idx], color=colors[idx], **kwargs)
+    
+    def _check_batch_params(self, param):
+        if param is None:
+            return (True, param)
+        else:
+            if isinstance(param, tuple):
+                results =[param]
+            else:
+                results = param
+            return (False, results)
+
+    def add_twin(self, ax, xcol, ycol, colors=None, **kwargs):
+        xcol = check_iter(xcol)
+        ycol = check_iter(ycol)
+        ax2 = ax.twinx()
+        if colors is None:
+            for idx in range(len(xcol)):
+                self.plot_xy(ax2, xcol[idx], ycol[idx], **kwargs)
+        else:
+            if isinstance(colors, tuple):
+                colors=[colors]
+            for idx in range(len(xcol)):
+                self.plot_xy(ax2, xcol[idx], ycol[idx], color=colors[idx], **kwargs)
+        axes_default(ax2, twinx=True)
+        return ax2
+    
+    def plot_simple(self, ax, xcol, ycol, **kwargs):
+        mask_ol = kwargs.get('mask_ol')
+        ol_threshold = kwargs.get('ol_threshold')
+        ignore = kwargs.get('ignore')
+        if mask_ol:
+            if ol_threshold is None:
+                ol_threshold = 1e35
+            xx = self.data.iloc[:,xcol].mask(abs(self.data.iloc[:,xcol])>ol_threshold)
+            yy = self.data.iloc[:,ycol].mask(abs(self.data.iloc[:,ycol])>ol_threshold)
+            try:
+                kwargs.pop('mask_ol')
+                kwargs.pop('ol_threshold')
+            except KeyError:
+                pass
+        else:
+            xx = self.data.iloc[:,xcol]
+            yy = self.data.iloc[:,ycol]
+        if ignore is not None:
+            xx = self.data[ignore].iloc[:,xcol]
+            yy = self.data[ignore].iloc[:,ycol]
+        else:
+            xx = self.data.iloc[:,xcol]
+            yy = self.data.iloc[:,ycol]
+        try:
+            kwargs.pop('ignore')
+        except KeyError:
+            pass
+        ax.plot(xx, yy, **kwargs)
+
+    def plot_xy(self, ax, xcol, ycol, **kwargs):
+        label = kwargs.get('label')
+        if label is None:
+            try:
+                label = self._columns.loc[ycol, 'label']
+            except KeyError:
+                label = None
+        kwargs['label']=label
+        self.plot_simple(ax, xcol, ycol, **kwargs)
+        xlabel=kwargs.get('xlabel')
+        ylabel=kwargs.get('ylabel')
+        self.set_axis_labels(ax, xcol, ycol,xlabel,ylabel)
+
+    def plot_iv(self, ax, x, y, **kwargs):
+        ax.axhline(y=0, color='grey', ls='--')
+        ax.axvline(x=0, color='grey', ls='--')
+        self.plot_xy(ax, x, y, **kwargs)
+
+    def plot_error(self, ax, xcol, ycol, yerrcol, **kwargs):
+        mask_ol = kwargs.get('mask_ol')
+        ol_threshold = kwargs.get('ol_threshold')
+        if mask_ol:
+            if ol_threshold is None:
+                ol_threshold = 1e35
+            xx = self.data.iloc[:,xcol].mask(abs(self.data.iloc[:,xcol])>ol_threshold)
+            yy = self.data.iloc[:,ycol].mask(abs(self.data.iloc[:,ycol])>ol_threshold)
+            yerr = [self.data.iloc[:,yerrcol[0]], self.data.iloc[:,yerrcol[1]]]
+            try:
+                kwargs.pop('mask_ol')
+                kwargs.pop('ol_threshold')
+            except KeyError:
+                pass
+        else:
+            xx = self.data.iloc[:,xcol]
+            yy = self.data.iloc[:,ycol]
+            yerr = [self.data.iloc[:,yerrcol[0]], self.data.iloc[:,yerrcol[1]]]
+        xlabel=kwargs.get('xlabel')
+        ylabel=kwargs.get('ylabel')
+        try:
+            kwargs.pop('xlabel')
+            kwargs.pop('ylabel')
+        except KeyError:
+            pass
+        ax.errorbar(xx, yy, yerr, **kwargs)
+        self.set_axis_labels(ax, xcol, ycol, xlabel, ylabel)
+    
+    def plot_ivflip(self, ax, xcol, ycol, **kwargs):
+        ax.axhline(y=0, color='grey', ls='--')
+        zero_index = self.data.loc[self.data.iloc[:,xcol]==0].index
+        max_index = self.data.loc[self.data.iloc[:,xcol]==self.data.iloc[:,xcol].max()].index
+        min_index = self.data.loc[self.data.iloc[:,xcol]==self.data.iloc[:,xcol].min()].index
+        #print(idx, zero_index, max_index, min_index)
+        # there is a potential bug here, if the index is not ordered number, then the syntax below will cause a bug!
+        if len(zero_index)==3:
+            middle_zero = zero_index[1]
+        else:
+            ### potential bug here, need detail data structure
+            try:
+                middle_zero = zero_index[-2]
+            except IndexError:
+                print("Can't find zero in the data!")
+        xxp = self.data.iloc[:middle_zero, xcol]
+        yyp = self.data.iloc[:middle_zero, ycol]
+        xxn = -self.data.iloc[middle_zero:, xcol]
+        yyn = self.data.iloc[middle_zero:, ycol]
+        ax.plot(xxp, yyp, label='positive', **kwargs)
+        ax.plot(xxn, yyn, label='negative', **kwargs)
+        ax.legend(frameon=False)
+        self.set_axis_labels(ax, xcol, ycol)
+
+    def set_axis_labels(self, ax, xcol, ycol, xlabel=None, ylabel=None, xunit=None, yunit=None):
+        """need to be modified"""
+        if xunit is None:
+            tempxunit = self._columns['unit'][xcol].latex
+        else:
+            tempxunit = xunit
+        if yunit is None:
+            tempyunit = self._columns['unit'][ycol].latex
+        else:
+            tempyunit = yunit
+        if xlabel is None:
+            tempxlabel = self._columns['unit'][xcol].abvar
+        else:
+            tempxlabel = xlabel
+        if ylabel is None:
+            tempylabel = self._columns['unit'][ycol].abvar
+        else:
+            tempylabel = ylabel
+        xxlabel = "$%s\ \mathrm{(%s)}$" % (tempxlabel, tempxunit)
+        yylabel = "$%s\ \mathrm{(%s)}$" % (tempylabel, tempyunit)
+        ax.set_xlabel(xxlabel, fontsize=15)
+        ax.set_ylabel(yylabel, fontsize=15)
+    
+    def show_legends(self, ax, **kwargs):
+        frameon = kwargs.get('frameon')
+        fontsize = kwargs.get('fontsize')
+        if frameon is None:
+            kwargs['frameon'] = False
+        else:
+            kwargs['frameon'] = frameon
+        if fontsize is None:
+            kwargs['fontsize'] = 12
+        else:
+            kwargs['fontsize'] = fontsize
+        ft = fm.FontProperties(family='Arial',size=kwargs['fontsize'])
+        ax.legend(prop=ft, **kwargs)
+
+    def save_fig(self, filepath, filename, fig_type=None):
+        if not os.path.exists(filepath):
+            print("Created new folder: "+filepath)
+            os.makedirs(filepath)
+        if fig_type is None:
+            fig_type = [0]
+        elif isinstance(fig_type, int):
+            fig_type = [fig_type]
+        fig_type_list = ['.png', '.pdf', '.eps','.svg']
+        for i in fig_type:
+            targetname = filepath+'\\'+filename+fig_type_list[i]
+            self.fig.savefig(targetname, bbox_inches='tight', transparent=True, dpi=700)
+
+    def set(self, func, col, item, **kwargs):
+        match func:
+            case 'set_label':
+                fun = self.set_label
+            case 'set_unit':
+                fun = self.set_unit
+            case 'rescale':
+                fun = self.rescale
+            case 'auto_scale':
+                fun = self.auto_scale
+            case 'del_column':
+                fun = self.del_column
+            case 'gen_label':
+                fun = self.gen_label
+        fun(col, item, **kwargs)
+    
+    def __repr__(self) -> str:
+        return "RawData instance"
+    
+    def gen_label(self, cols, item=None, **kwargs):
+        cols = check_iter(cols)
+        prefix = kwargs.get('prefix')
+        suffix = kwargs.get('suffix')
+        labels = kwargs.get('labels')
+        if labels is None:
+            autolabel=True
+        else:
+            autolabel=False
+            labels = check_iter(labels)
+        if prefix is None:
+            prefix = ''
+        if suffix is None:
+            suffix = ''
+        for idx,col in enumerate(cols):
+            if autolabel:
+                templabel = self._columns.loc[col,'short'].split('_')[-1]
+                templabel = prefix+templabel+suffix
+            else:
+                templabel = prefix+labels[idx]+suffix
+            self.set_label(col, templabel)
+    
+    def cal_res(self, colv, current, key='res', unit='Ohm', label=None):
+        try:
+            newunit = self._columns['unit'][colv]/PhysUnit.from_str('A')
+        except TypeError:
+            newunit = 'a.u.'
+        newkey = f'{key} ({newunit})'
+        self.data[newkey]=self.data.iloc[:, colv]/current
+        self.update_columns()
+        new_col = self.data.columns.get_loc(newkey)
+        #self.set_unit(new_col, unit)
+        if label is not None:
+            self.set_label(new_col,label)
+    
+    def cal_deri(self, xcol, ycol):
+        try:
+            newunit = self._columns['unit'][ycol]/self._columns['unit'][xcol]
+        except TypeError:
+            newunit = 'a.u.'
+        newkey = f'd{ycol}/d{xcol} ({newunit})'
+        self.data[newkey] = np.gradient(self.data.iloc[:,ycol])/np.gradient(self.data.iloc[:,xcol])
+        self.update_columns()
+
+    def export_data(self, filepath, filename):
+        if not os.path.exists(filepath):
+            os.makedirs(filepath)
+        title_df = self._columns
+        titles = []
+        for colidx in title_df.index:
+            if title_df.loc[colidx,'short'] == '':
+                title_prefix = title_df.loc[colidx,'full']
+            else:
+                title_prefix = title_df.loc[colidx, 'short']
+            titles.append(' '.join([title_prefix, f"({str(title_df.loc[colidx,'unit'])})"]))
+        title_line = '\t'.join(titles)
+        #print(title_line)
+        wf = open(os.path.join(filepath, filename), 'w')
+        wf.write(title_line+'\n')
+        for dataidx in self.data.index:
+            line = '\t'.join(map(str, self.data.loc[dataidx,:]))
+            wf.write(line+'\n')
+        wf.close()
