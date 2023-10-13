@@ -5,8 +5,8 @@ import matplotlib.font_manager as fm
 import matplotlib.pyplot as plt
 
 from .raw_data import RawData
-from .physical_number import PhysNum, PhysVar, PhysUnit, Scale
-from .general_plot_functions import make_colors, check_iter, axes_default
+from data_analysis.general import (axes_default, check_iter, make_colors)
+from data_analysis.quantity import PhysNum, PhysVar, PhysUnit, Scale
 
 class DataSet():
     def __init__(self, data_set) -> None:

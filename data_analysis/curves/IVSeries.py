@@ -1,5 +1,5 @@
-from .data_set import DataSet
-from .general_plot_functions import make_colors, check_iter, axes_default
+from data_analysis.basic import DataSet
+from data_analysis.general import make_colors, check_iter, axes_default
 
 class IVSeries(DataSet):
     """

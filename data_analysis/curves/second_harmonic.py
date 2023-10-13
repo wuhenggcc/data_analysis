@@ -1,4 +1,4 @@
-from .data_set import DataSet
+from data_analysis.basic import DataSet
 
 class SecondHarmonic(DataSet):
     """

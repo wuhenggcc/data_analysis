@@ -1,0 +1,13 @@
+{"variable":"resistance","abbr":"R","unit":"Ohm","latex":"\\Omega"}
+{"variable":"field","abbr":"B","unit":"T","latex":"T"}
+{"variable":"field","abbr":"B","unit":"Oe","latex":"Oe"}
+{"variable":"Magnetoresistance","abbr":"MR","unit":"%","latex":"\\%"}
+{"variable":"time","abbr":"t","unit":"s","latex":"s"}
+{"variable":"time","abbr":"t","unit":"sec","latex":"s"}
+{"variable":"current","abbr":"I","unit":"A","latex":"A"}
+{"variable":"voltage","abbr":"V","unit":"V","latex":"V"}
+{"variable":"frequency","abbr":"f","unit":"Hz","latex":"Hz"}
+{"variable":"phase","abbr":"phase","unit":"deg","latex":"\\deg"}
+{"variable":"phase","abbr":"phase","unit":"deg.","latex":"\\deg"}
+{"variable":"temperature","abbr":"T","unit":"K","latex":"K"}
+{"variable":"a.u.","abbr":"au","unit":"a.u.","latex":""}

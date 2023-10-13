@@ -3,9 +3,8 @@ import numpy as np
 import matplotlib.pyplot as plt
 import os
 
-from .data_set import DataSet
-from .raw_data import RawData
-from .general_plot_functions import make_colors, check_iter, axes_default
+from data_analysis.basic import RawData, DataSet
+from data_analysis.general import (axes_default, check_iter, linear_fit)
 
 class PeakPlotter(DataSet):
     """

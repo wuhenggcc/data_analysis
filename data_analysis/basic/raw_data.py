@@ -4,9 +4,8 @@ import matplotlib.pyplot as plt
 import matplotlib.font_manager as fm
 import os
 
-from .general_data_functions import read_data
-from .general_plot_functions import axes_default, check_iter
-from .physical_number import PhysNum, PhysUnit, Scale
+from data_analysis.general import (axes_default, check_iter, linear_fit, read_data)
+from data_analysis.quantity import PhysNum, PhysVar, PhysUnit, Scale
 
 class RawData():
     def __init__(self, raw_data: pd.DataFrame) -> None:
