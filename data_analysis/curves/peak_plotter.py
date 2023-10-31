@@ -121,7 +121,7 @@ class PeakPlotter(DataSet):
             ignore = self.ignores
         else:
             ignore = None
-        self.fig,ax=self.peaks.show([0,0],[1,3],ls='',marker='.',colors=['orange','green'],ignores=ignore)
+        self.fig,ax=self.peaks.show([0,0],[1,3],ls='',marker='.',colors=['orange','green'],ignore=ignore)
         ax.legend(fontsize=11)
         self.peaks.set_axis_labels(ax,0,1, ylabel='I_\mathrm{c}')
         return self.fig, ax
@@ -131,7 +131,7 @@ class PeakPlotter(DataSet):
             ignore = self.ignores
         else:
             ignore = None
-        self.fig,ax=self.peaks.show(0,4,ls='',marker='.',ignores=ignore)
+        self.fig,ax=self.peaks.show(0,4,ls='',marker='.',ignore=ignore)
         self.peaks.set_axis_labels(ax,0,4, ylabel='\mathrm{efficiency}',yunit='\%')
         return self.fig,ax
 

@@ -1,8 +1,10 @@
 import os
+import numpy as np
 import matplotlib as mpl
 import matplotlib.pyplot as plt
 import matplotlib.colors as mc
 import matplotlib.cm as cmx
+from matplotlib.colors import ListedColormap, LinearSegmentedColormap
 from matplotlib.ticker import AutoMinorLocator
 
 mpl.rcParams['pdf.fonttype'] = 42
@@ -76,3 +78,23 @@ def save_pics(fig, filepath, filename, form=None):
 	for i in form:
 		targetname = filepath+'\\'+filename+form_list[i]
 		fig.savefig(targetname, bbox_inches='tight', transparent=True, dpi=700)
+
+def make_cmap(colors, nodes):
+	"""
+	create self defined colormap from a list of colors and nodes.
+	For example:
+	colors = ["black", "red", "gold", "yellow"]
+	nodes = [0, 0.1, 0.5, 1]
+	"""
+	clmap = LinearSegmentedColormap.from_list("mycmap", list(zip(nodes, colors)))
+	return clmap
+
+def modify_cmap(cmap, cmin, cmax):
+	"""
+	modify current colormap form matplotlib,
+	cmin and cmax are in the range of [0,1]
+	cmap can be 'hot', 'rainbow' for instance.
+	"""
+	maked_cmap = cmx.get_cmap(cmap, 512)
+	clmap = ListedColormap(maked_cmap(np.linspace(cmin, cmax, 512)))
+	return clmap	

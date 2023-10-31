@@ -21,8 +21,9 @@ class PeakFinder():
     5. export_peaks()
     """
 
-    def __init__(self, mapping_data: MappingData) -> None:
+    def __init__(self, mapping_data: MappingData, dvdionly=False) -> None:
         self.mpdata = mapping_data
+        self.dvdionly = dvdionly
         self._check_mpdata()
         self.test_single = True
         self.init_scipy_find_peaks_parameters()
@@ -34,9 +35,17 @@ class PeakFinder():
         else:
             self.mpdata.data_set['peaks'] = ''
     
+    def reset_peaks(self):
+        self.mpdata.data_set['peaks'] = ''
+
     def set_columns(self, col_diffv):
         self._coldv = col_diffv
-        self._colv = int(self.mpdata.ds.loc[0,self.mpdata.data_key].columns.loc[self._coldv, 'full'][1])
+        if not self.dvdionly:
+            self._colv = int(self.mpdata.ds.loc[0,self.mpdata.data_key].columns.loc[self._coldv, 'full'][1])
+
+    def get_index(self, xvalue):
+        xtemp = self.mpdata.ds.iloc[:,self.mpdata._base_idx]
+        return (xtemp-xvalue).abs().argsort()[0]
 
     def set_test_single(self, test_single:bool=True, test_indice=None):
         self.test_single = test_single

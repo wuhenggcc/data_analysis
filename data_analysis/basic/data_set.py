@@ -298,7 +298,7 @@ class DataSet():
             fig_type = [fig_type]
         fig_type_list = ['.png', '.pdf', '.eps','.svg']
         for i in fig_type:
-            targetname = filepath+'\\'+filename+fig_type_list[i]
+            targetname = os.path.join(filepath, filename+fig_type_list[i])
             self.fig.savefig(targetname, bbox_inches='tight', transparent=True, dpi=700)
 
     def batch_set(self, rows, func, col, item=None, **kwargs):

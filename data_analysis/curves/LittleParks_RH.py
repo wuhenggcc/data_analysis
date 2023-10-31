@@ -1,6 +1,12 @@
 from data_analysis.basic import DataSet
 
 class LPRH(DataSet):
+    """
+    1. set_columns()
+    2. extract_infos()
+    3. cal_res()
+
+    """
     _base_map = {
         'current':{
             'unit': 'A'
@@ -44,9 +50,8 @@ class LPRH(DataSet):
 
     def cal_res(self, current):
         rows = range(self.ds.shape[0])
-        datacol = self.ds.columns.get_loc('data')
         colv = self._colx
-        super().cal_res(rows, datacol, colv, current)
+        super().cal_res(rows, colv, current)
         residx = self.ds.iloc[0,1].columns[self.ds.iloc[0,1].columns['short']=='res'].index.item()
         self._colx = residx
         self.batch_set(range(self.ds.shape[0]), 'auto_scale', [self._colf, self._colx])

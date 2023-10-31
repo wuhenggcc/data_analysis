@@ -4,7 +4,7 @@ import os
 import matplotlib.pyplot as plt
 from matplotlib import cm
 
-from data_analysis.general import axes_default, check_iter
+from data_analysis.general import axes_default, check_iter, make_cmap
 from data_analysis.basic import RawData, DataSet
 from data_analysis.quantity import PhysNum, PhysVar, PhysUnit, Scale
 
@@ -111,6 +111,9 @@ class MappingData(DataSet):
         self._cmax = max(tempcmax)
         self._cmin = min(tempcmin)
     
+    def create_cmap(self, colors, nodes):
+        self._clmap = make_cmap(colors, nodes)
+
     def mapping(self, col_diffvoltage, rescale=True, auto_climit=True, **kwargs):
         """
         This method is to plot mapping only for IV mapping.
@@ -188,7 +191,7 @@ class MappingData(DataSet):
                 try:
                     middle_zero = zero_index[-2]
                     drop_list = list(range(max_index[-1], middle_zero+1))+list(range(min_index[-1], zero_index[-1]+1))
-                    print(drop_list)
+                    #print(drop_list)
                     #drop_list = list(range(max_index[-1], middle_zero))+list(range(min_index[-1], zero_index[-1]+1))
                 except IndexError:
                     print(idx)
@@ -211,15 +214,6 @@ class MappingData(DataSet):
             for colv in self._colvs:
                 self.data_set.loc[idx, self.data_key].cal_deri(self._colc, colv)
         self._coldvs = []
-        """
-        for colv in self._colvs:
-            newunit = self._columns['unit'][ycol]/self._columns['unit'][xcol]
-            newkey = f'd{colv}/d{self._colc} ({newunit})'
-            #tempkey = f'd{colv}/d{self._colc}'
-            self._coldvs.append(self.data_set.loc[0, self.data_key].data.columns.get_loc(tempkey))
-            print(tempkey, self._coldvs[-1])
-        """
-        #self.batch_set('set_unit', self._coldvs, 'Ohm')
     
     def batch_set(self, func, col, item=None, **kwargs):
         for idx in self.data_set.index:
@@ -230,16 +224,20 @@ class MappingData(DataSet):
         tempmpd = MappingData(tempmpd.data_set)
         return tempmpd
     
-    def plot_each(self, picname_prefix, col_voltage):
+    def plot_each(self, picname_prefix, col_voltage, rescale=None):
         col_voltage = check_iter(col_voltage)
         curs = [self._colc for idx in col_voltage]
         # not good enough
-        self.batch_set(3, 'gen_label', col_voltage, prefix='V')
+        self.batch_set('gen_label', col_voltage, prefix='V')
+        if rescale is None:
+            self.batch_set('auto_scale', col_voltage)
+        else:
+            self.batch_set('rescale', col_voltage, rescale)
         for idx in self.data_set.index:
             fig,ax=self.show(idx, curs, col_voltage, 'iv')
             ax.legend(frameon=False)
-            picname=picname_prefix+'_'+str(self.ds.iloc[idx,self.base_idx])+MappingData._base_map[self._meta['base']]['unit']
-            self.save_fig(self._picpath, picname)
+            picname=str(idx)+'_'+picname_prefix+'_'+str(self.ds.iloc[idx,self.base_idx])+self._meta['units'][self._meta['base']]
+            self.save_fig(picname)
     
     def export_data(self, filepath, filename=None):
         if not os.path.exists(filepath):

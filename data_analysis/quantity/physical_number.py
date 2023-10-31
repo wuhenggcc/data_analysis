@@ -57,7 +57,7 @@ class Scale():
     
     def __repr__(self) -> str:
         return self._scale
-    """
+    
     def __add__(self, other):
         new_scale = self._index + other._index
         new_scale = Scale(new_scale)
@@ -67,7 +67,7 @@ class Scale():
         new_scale = self._index - other._index
         new_scale = Scale(new_scale)
         return new_scale
-    """
+    
 
     def __ge__(self, other):
         if self._index >= other._index:
@@ -375,6 +375,12 @@ class PhysNum():
         elif isinstance(other, int|float):
             return PhysNum.from_str(str(self._rvalue + other))
     
+    def __sub__(self, other):
+        if isinstance(other, PhysNum):
+            return PhysNum.from_str(str(self._rvalue - other._rvalue))
+        elif isinstance(other, int|float):
+            return PhysNum.from_str(str(self._rvalue - other))
+    
     def __truediv__(self, other):
         if isinstance(other, PhysNum):
             return PhysNum.from_str(str(self._rvalue / other._rvalue))
@@ -383,6 +389,9 @@ class PhysNum():
 
     def __hash__(self) -> int:
         return hash(self._rvalue)
+    
+    def __abs__(self):
+        return abs(self._rvalue)
 
 def align_scale(physnum: PhysNum, physunit: PhysUnit, new_scale) -> None:
     if isinstance(new_scale, str):

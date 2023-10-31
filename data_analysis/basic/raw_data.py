@@ -185,6 +185,7 @@ class RawData():
                 else:
                     kwargs['label'] = labels[idx]
                 self.plot_simple(ax, xcol[idx], ycol[idx], **kwargs)
+                kwargs.pop('label')
         else:
             for idx in range(len(xcol)):
                 if defaultlabel:
@@ -198,6 +199,7 @@ class RawData():
                 else:
                     kwargs['label'] = labels[idx]
                 self.plot_simple(ax, xcol[idx], ycol[idx], color=colors[idx], **kwargs)
+                kwargs.pop('label')
     
     def _check_batch_params(self, param):
         if param is None:
@@ -387,6 +389,8 @@ class RawData():
                 fun = self.del_column
             case 'gen_label':
                 fun = self.gen_label
+            case _:
+                print("wrong argument!")
         fun(col, item, **kwargs)
     
     def __repr__(self) -> str:
