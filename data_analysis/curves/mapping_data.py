@@ -113,6 +113,9 @@ class MappingData(DataSet):
     
     def create_cmap(self, colors, nodes):
         self._clmap = make_cmap(colors, nodes)
+    
+    def reset_cmap(self):
+        self._clmap = cm.get_cmap('hot')
 
     def mapping(self, col_diffvoltage, rescale=True, auto_climit=True, **kwargs):
         """

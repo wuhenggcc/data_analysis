@@ -390,7 +390,7 @@ class PhysNum():
     def __hash__(self) -> int:
         return hash(self._rvalue)
     
-    def __abs__(self):
+    def __abs__(self): 
         return abs(self._rvalue)
 
 def align_scale(physnum: PhysNum, physunit: PhysUnit, new_scale) -> None:
