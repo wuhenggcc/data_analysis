@@ -5,10 +5,10 @@ from data_analysis.general import axes_default, check_iter, make_cmap, make_colo
 from data_analysis.basic import RawData, DataSet
 from data_analysis.quantity import PhysNum, PhysVar, PhysUnit, Scale
 
-class IVSet(DataSet):
+class IV4p(DataSet):
     """
-    This is a class mainly focusing on plotting and analyzing the
-    2-probe and 4-probe IV measurements.\n
+    This is a class mainly focusing on plotting and analyzing the 
+    4-probe IV measurements.\n
     The source and measure indexes are gotten from the filename, so 
     if there exists inconsistence between the fileanme and the label of 
     the data, please correct them before using this class.\n
@@ -46,7 +46,7 @@ class IVSet(DataSet):
                     continue
                 if 'I' in fn_info:
                     self._maps['source'].append(fn_info[1:])
-                    pos = self._search_column(idx, ['current', fn_info[1:]])
+                    pos = self._search_column(idx, ['set', 'curr', fn_info[1:]])
                     self._maps[f'idx_src'].append(pos)
                 if 'V' in fn_info:
                     self._maps[f'measure_{measure_count}'].append(fn_info[1:])
@@ -211,9 +211,6 @@ class IVSet(DataSet):
                 self.show_legend(ax)
                 return self.fig,ax
     
-    def plot_2p(self, sources):
-        pass
-
     def _search_measures(self, measures, df=None):
         if df is None:
             df = self.maps
