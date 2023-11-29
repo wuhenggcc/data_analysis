@@ -5,3 +5,5 @@ from .IVSeries import IVSeries
 from .Vtime import Vtime
 from .peak_finder import PeakFinder
 from .peak_plotter import PeakPlotter
+from .IV_four_probe import IV4p
+from .IV_two_probe import IV2p

@@ -113,6 +113,9 @@ class MappingData(DataSet):
     
     def create_cmap(self, colors, nodes):
         self._clmap = make_cmap(colors, nodes)
+    
+    def reset_cmap(self):
+        self._clmap = cm.get_cmap('hot')
 
     def mapping(self, col_diffvoltage, rescale=True, auto_climit=True, **kwargs):
         """
@@ -158,9 +161,6 @@ class MappingData(DataSet):
         ax.set_ylabel("$%s\ \mathrm{(%s)}$" % (yvar, yunit), fontsize=15)
         axes_default(ax)
         return self.fig, ax, axcb
-
-    def save_fig(self, picname, fig_type=None):
-        super().save_fig(self._picpath, picname, fig_type)
 
     def _create_corners(self, source):
         source = np.array(source)
@@ -224,7 +224,10 @@ class MappingData(DataSet):
         tempmpd = MappingData(tempmpd.data_set)
         return tempmpd
     
-    def plot_each(self, picname_prefix, col_voltage, rescale=None):
+    def plot_each(self, picpath, picname_prefix, col_voltage, rescale=None):
+        """
+        plot each curves
+        """
         col_voltage = check_iter(col_voltage)
         curs = [self._colc for idx in col_voltage]
         # not good enough
@@ -237,7 +240,7 @@ class MappingData(DataSet):
             fig,ax=self.show(idx, curs, col_voltage, 'iv')
             ax.legend(frameon=False)
             picname=str(idx)+'_'+picname_prefix+'_'+str(self.ds.iloc[idx,self.base_idx])+self._meta['units'][self._meta['base']]
-            self.save_fig(picname)
+            self.save_fig(picpath, picname)
     
     def export_data(self, filepath, filename=None):
         if not os.path.exists(filepath):

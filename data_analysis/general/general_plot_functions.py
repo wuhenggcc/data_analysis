@@ -60,7 +60,7 @@ def check_iter(items):
 			iter(items)
 			return items
 		except TypeError:
-			if isinstance(items, int):
+			if isinstance(items, (int, np.int32, np.int64)):
 				return [items]
 			else:
 				raise TypeError(f'{items} should be iterable.')

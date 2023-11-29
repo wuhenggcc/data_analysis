@@ -79,9 +79,10 @@ class SecondHarmonic(DataSet):
             self.cal_res(idx, self._colfh, current, key='res', label='FH')
             self.cal_res(idx, self._colshx, current, key='shx', label='SH_x')
             self.cal_res(idx, self._colshy, current, key='shy', label='SH_y')
-        residx = self.ds.loc[0,self.data_key].columns[self.ds.loc[0,self.data_key].columns['full']=='res'].index.item()
-        shxidx = self.ds.loc[0,self.data_key].columns[self.ds.loc[0,self.data_key].columns['full']=='shx'].index.item()
-        shyidx = self.ds.loc[0,self.data_key].columns[self.ds.loc[0,self.data_key].columns['full']=='shy'].index.item()
+        temp = self.ds.loc[0,self.data_key].columns
+        residx = temp.loc[:,'short'].loc[temp.loc[:,'short']=='res'].index.item()
+        shxidx = temp.loc[:,'short'].loc[temp.loc[:,'short']=='shx'].index.item()
+        shyidx = temp.loc[:,'short'].loc[temp.loc[:,'short']=='shy'].index.item()
         self._colfh = residx
         self._colshx = shxidx
         self._colshy = shyidx
