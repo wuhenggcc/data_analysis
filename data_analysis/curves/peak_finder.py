@@ -289,11 +289,18 @@ class PeakFinder():
                 index=[]
                 index.append(i)
 
-    def export_peaks(self, filepath):
+    def export_peaks(self, subfilepath):
+        """
+        create folder in the folder of sample ID and export data there.
+        """
+        temppath = self.mpdata._picpath
+        temppath = os.path.join(temppath, os.pardir)
+        temppath = os.path.join(temppath, 'extracted_peaks')
+        temppath = os.path.join(temppath, f'Peaks_{subfilepath}')
         for idx in self.mpdata.data_set.index:
             filename_infos = self.mpdata.data_set.loc[idx, 'filename'].split('_')
             voltage_info = self.mpdata.data_set.loc[idx,self.mpdata.data_key].columns.loc[self._colv, 'short'].split('_')[-1]
             filename = '_'.join(['Peaks',filename_infos[3],'V'+voltage_info,filename_infos[-1]])
             temp = self.mpdata.data_set.loc[idx, 'peaks']
             newname = filename+'.dat'
-            temp.export_data(filepath, newname)
+            temp.export_data(temppath, newname)
