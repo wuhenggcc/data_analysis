@@ -96,7 +96,14 @@ class MappingData(DataSet):
         self.sort(self.base_idx)
     
     def auto_miscs(self):
-        self.batch_set('auto_scale', self._colc)
+        tempc = []
+        for idx in self.data_set.index:
+            temp = self.data_set.loc[idx, self.data_key].data.iloc[:,self._colc].max()
+            tempc.append(temp)
+        temp = PhysNum(max(tempc), Scale.from_prefix(''))
+        temp.auto_scale()
+        new_scale = str(temp.scale)
+        self.batch_set('rescale', self._colc, new_scale)
         self.auto_scale_info(self._base_idx)
 
     def get_climit(self, col_diffvoltage):

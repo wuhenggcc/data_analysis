@@ -97,6 +97,7 @@ class PeakPlotter(DataSet):
                     nyy.append(current)
         self.peaks[f'positive_current ({current_unit})'] = pyy
         self.peaks[f'negative_current ({current_unit})'] = nyy
+        print(self.peaks)
         self.peaks = pd.DataFrame(self.peaks)
         self.peaks[f'abs_negative_current ({current_unit})'] = -self.peaks[f'negative_current ({current_unit})']
         ### efficiency means (Ic+ - |Ic-|)/(Ic+ + |Ic-|)
