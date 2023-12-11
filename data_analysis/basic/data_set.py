@@ -30,6 +30,15 @@ class DataSet():
         data_set = pd.DataFrame(data_set)
         return cls(data_set)
     
+    @classmethod
+    def from_inventory(cls, data_inventory: pd.DataFrame):
+        columns = ['filename', 'temperature', 'current', 'field']
+        data_set = data_inventory.loc[:,columns]
+        for idx in data_set.index:
+            tempdata = RawData.from_file(data_inventory.loc[idx, 'filedir'], data_inventory.loc[idx, 'filename']+'.dat')
+            data_set.loc[idx, 'data'] = tempdata
+        return cls(data_set.reset_index(drop=True))
+
     @property
     def ds(self):
         return self.data_set
@@ -151,6 +160,19 @@ class DataSet():
                     self.data_set.loc[row, key] = str(info)
                 else:
                     self.data_set.loc[row, key] = PhysNum.from_str(info)
+
+    def search_tags(self, labels):
+        labels=check_iter(labels)
+        droprows = []
+        for idx in self.ds.index:
+            if not all(label in self.ds.loc[idx,'filename'] for label in labels):
+                droprows.append(idx)
+        temp_data_set = self.data_set.drop(droprows)
+        temp_data_set = temp_data_set.reset_index(drop=True)
+        if temp_data_set.empty:
+            return None
+        else:
+            return DataSet(temp_data_set)
 
     def sort(self, cols, **kwargs):
         cols = check_iter(cols)

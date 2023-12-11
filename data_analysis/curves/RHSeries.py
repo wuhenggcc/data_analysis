@@ -42,7 +42,7 @@ class RHSeries(DataSet):
     def colfh(self):
         return self._colfh
     
-    def extract_infos(self, base=True, field=True):
+    def extract_infos(self, base=True, field=True, fdir=True, get_idx=True):
         if base:
             match self._meta['base']:
                 case 'temperature': 
@@ -51,15 +51,17 @@ class RHSeries(DataSet):
                     self.get_info(self._meta['base'],-2)
         if field:
             self.get_info('field',-1,start=1)
+        if fdir:
             self.ds['fdir'] = ''
             self.ds.loc[self.ds['field']>0,'fdir']='up'
             self.ds.loc[self.ds['field']<0,'fdir']='down'
             self.sort([2,4])
+        if get_idx:
             self.base_idx = self.ds.columns.get_loc(self._meta['base'])
             self.field_idx = self.ds.columns.get_loc('field')
             self.fdir_idx= self.ds.columns.get_loc('fdir')
     
-    def cal_fhsh(self, current=None):
+    def cal_fh(self, current=None):
         if current is None:
             VarC = True
         else:
@@ -77,7 +79,6 @@ class RHSeries(DataSet):
         """pic = 'up' or 'down'
         picname = picname_prefix_fdir"""
         self.create_labels(self.base_idx, infosuffix=RHSeries._base_map[self._meta['base']]['unit'])
-        picname = 'RH_'+picname_prefix+'_'+fdir
         if fdir == 'up':
             indices = self.ds.loc[self.ds['fdir']=='up'].index
         elif fdir == 'down':
@@ -86,7 +87,9 @@ class RHSeries(DataSet):
         self.set_colors(nums=indices.shape[0])
         fig,ax=self.shows(indices,self._colf,self._colfh)
         ax.legend()
-        self.save_fig(self._picpath, picname)
+        if picname_prefix is not None:
+            picname = 'RH_'+picname_prefix+'_'+fdir
+            self.save_fig(self._picpath, picname)
 
     def plot_updown(self, picname_prefix):
         self.create_labels([self.base_idx,self.fdir_idx],infosuffix=[RHSeries._base_map[self._meta['base']]['unit'],''])
@@ -115,6 +118,7 @@ class RHSeries(DataSet):
         for idx in self.ds.index:
             temp = self.ds.loc[idx, self.data_key].data
             zero_idx = abs(temp.iloc[:, self.colf]).idxmin()
+            #print(idx, zero_idx)
             idx_hc1 = abs(temp.iloc[:zero_idx, self.colfh]-self.rn/2).idxmin()
             idx_hc2 = abs(temp.iloc[zero_idx:, self.colfh]-self.rn/2).idxmin()
             if self.ds.loc[idx, 'fdir']=='up':
