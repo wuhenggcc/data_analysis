@@ -67,37 +67,59 @@ class PeakPlotter(DataSet):
         else:
             self._base_idx = idx
 
-    def extract_infos(self):
-        match self._meta['base']:
-            case 'temperature': 
-                self.get_info(self._meta['base'],-1,start=1)
-            case 'field':  
-                self.get_info(self._meta['base'],-1,start=1)
-            case 'current':
-                self.get_info(self._meta['base'],-1)
-            case 'frequency':
-                self.get_info(self._meta['base'],-1)
-        self._base_idx = self.ds.columns.get_loc(self._meta['base'])
-        self.sort(self.base_idx)
+    def extract_infos(self, base=True, get_idx=True):
+        if base:
+            match self._meta['base']:
+                case 'temperature': 
+                    self.get_info(self._meta['base'],-1,start=1)
+                case 'field':
+                    self.get_info(self._meta['base'],-1,start=1)
+                case 'current':
+                    self.get_info(self._meta['base'],-1)
+                case 'frequency':
+                    self.get_info(self._meta['base'],-1)
+        if get_idx:
+            self._base_idx = self.ds.columns.get_loc(self._meta['base'])
+            self.sort(self.base_idx)
     
     def get_critical_currents(self):
-        """This method only works while there're a positive current and \
+        """This method only works while there're a positive current and
             a negative current in each files.
         """
         self.peaks = {}
-        self.peaks['field (T)'] = [item.rvalue for item in self.ds.iloc[:,self.base_idx]]
+        tempbase = self._meta['base']
+        tempunit = PeakPlotter._base_map[self._meta['base']]['unit']
+        self.peaks[f"{tempbase} ({tempunit})"] = [item.rvalue for item in self.ds.iloc[:,self.base_idx]]
         current_unit = str(self.ds.loc[0,self.data_key].columns.loc[self._colc, 'unit'])
         pyy = []
         nyy = []
         for idx in self.ds.index:
-            for current in self.ds.loc[idx,self.data_key].data.iloc[:,self._colc]:
-                if current >0:
-                    pyy.append(current)
+            currents = self.ds.loc[idx,self.data_key].data.iloc[:,self._colc]
+            if currents.empty:
+                pyy.append(0)
+                nyy.append(0)
+            elif len(currents.index) == 2:
+                if currents[0] > currents[1]:
+                    pyy.append(currents[0])
+                    nyy.append(currents[1])
                 else:
-                    nyy.append(current)
+                    pyy.append(currents[1])
+                    nyy.append(currents[0])
+                """
+                for current in currents:
+                    if current >0:
+                        pyy.append(current)
+                    else:
+                        nyy.append(current)
+                """
+            else:
+                print(str(idx)+' has unexpected critical points!')
         self.peaks[f'positive_current ({current_unit})'] = pyy
         self.peaks[f'negative_current ({current_unit})'] = nyy
-        self.peaks = pd.DataFrame(self.peaks)
+        #print(self.peaks)
+        self.peaks = pd.DataFrame.from_dict(self.peaks, orient='index').T
+        if self.peaks.isnull().values.any():
+            print('Error! Wrong reading data!!')
         self.peaks[f'abs_negative_current ({current_unit})'] = -self.peaks[f'negative_current ({current_unit})']
         ### efficiency means (Ic+ - |Ic-|)/(Ic+ + |Ic-|)
         self.peaks['efficiency (a.u.)'] = (self.peaks.iloc[:,1]-self.peaks.iloc[:,3])/(self.peaks.iloc[:,1]+self.peaks.iloc[:,3])*100   

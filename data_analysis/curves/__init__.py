@@ -7,3 +7,5 @@ from .peak_finder import PeakFinder
 from .peak_plotter import PeakPlotter
 from .IV_four_probe import IV4p
 from .IV_two_probe import IV2p
+from .RHSeries import RHSeries
+from .RHGallery import RHGallery

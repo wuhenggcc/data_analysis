@@ -318,6 +318,9 @@ class PhysNum():
     def __repr__(self) -> str:
         return str(self._value)+str(self._scale)
 
+    def __str__(self) -> str:
+        return str(self._value)+str(self._scale)
+
     def __float__(self) -> float:
         return self._rvalue
 

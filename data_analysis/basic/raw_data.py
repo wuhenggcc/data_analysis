@@ -453,6 +453,16 @@ class RawData():
             titles.append(' '.join([title_prefix, f"({str(title_df.loc[colidx,'unit'])})"]))
         title_line = '\t'.join(titles)
         #print(title_line)
+        """
+        count=2
+        while os.path.exists(os.path.join(filepath, filename)):
+            if count != 2:
+                newname = '_'.join(filename.split('_')[:-1])
+            else:
+                newname = filename[:-4]
+            filename = newname+f'_{count}.dat'
+            count+=1
+        """
         wf = open(os.path.join(filepath, filename), 'w')
         wf.write(title_line+'\n')
         for dataidx in self.data.index:

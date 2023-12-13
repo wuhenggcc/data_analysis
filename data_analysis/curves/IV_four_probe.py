@@ -242,7 +242,7 @@ class IV4p(DataSet):
             row_indices = df.index[row_indices]
             return list(zip(row_indices, col_indices))
         else:
-            return None
+            return []
 
     def _expand_label(self, label):
         ref_strings = '123456789abcdefghijklmnopqrstuvwxyz'
