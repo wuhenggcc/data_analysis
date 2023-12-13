@@ -204,7 +204,6 @@ class DataInventory():
             except ValueError:
                 print(f"{row}: Can't convert {info} into a valid number.")
 
-    
     def save_inventory(self, filedir=None):
         if filedir is None:
             temppath = os.getcwd()
@@ -244,3 +243,7 @@ class DataInventory():
         else:
             new_data_set = pd.concat([self.data_set, other.data_set], ignore_index=True)
             return DataInventory(new_data_set)
+    
+    def get_lastest_folder(self):
+        return self.inventory['filedir'].iloc[-1]
+    

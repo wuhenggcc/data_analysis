@@ -9,13 +9,16 @@ from data_analysis.general import (axes_default, check_iter, make_colors)
 from data_analysis.quantity import PhysNum, PhysVar, PhysUnit, Scale
 
 class DataSet():
-    def __init__(self, data_set) -> None:
+    def __init__(self, data_set, metadata=None) -> None:
         self.data_set = data_set
         self.set_colors(len(self.data_set.index))
-        self._meta = {}
-        self._meta['units'] = {}
-        self._meta['colors'] = {}
-        self._meta['datakey']='data'
+        if metadata is None:
+            self._meta = {}
+            self._meta['units'] = {}
+            self._meta['colors'] = {}
+            self._meta['datakey']='data'
+        else:
+            self._meta = metadata
     
     @classmethod
     def from_filepath(cls, filepath):
@@ -32,12 +35,19 @@ class DataSet():
     
     @classmethod
     def from_inventory(cls, data_inventory: pd.DataFrame):
-        columns = ['filename', 'temperature', 'current', 'field']
-        data_set = data_inventory.loc[:,columns]
-        for idx in data_set.index:
+        #columns = ['filename', 'temperature', 'current', 'field']
+        #data_set = data_inventory.loc[:,columns]
+        for idx in data_inventory.index:
             tempdata = RawData.from_file(data_inventory.loc[idx, 'filedir'], data_inventory.loc[idx, 'filename']+'.dat')
-            data_set.loc[idx, 'data'] = tempdata
-        return cls(data_set.reset_index(drop=True))
+            data_inventory.loc[idx, 'data'] = tempdata
+        meta = {}
+        meta['units'] = {}
+        meta['units']['temperature'] = 'K'
+        meta['units']['field'] = 'T'
+        meta['units']['current'] = 'A'
+        meta['colors'] = {}
+        meta['datakey']='data'
+        return cls(data_inventory.reset_index(drop=True), meta)
 
     @property
     def ds(self):

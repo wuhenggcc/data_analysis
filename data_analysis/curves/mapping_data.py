@@ -78,6 +78,37 @@ class MappingData(DataSet):
         else:
             self._base_idx = idx
     
+    def info_from_inventory(self):
+        ### check idx source:
+        a = self.data_set.loc[:,'idx_source'].to_numpy() # s.values (pandas<0.24)
+        if (a[0] == a).all():
+            self._colc = int(a[0])
+        else:
+            print("Can't get source index from the inventory, seems the data set has different current column index!")
+
+        ### check measure indices
+        tempv = []
+        for idx in range(1,4,1):
+            temp = self._check_unique(f'idx_measure_{idx}')
+            if temp is None:
+                print("Can't get measure index from the inventory, seems the data set has different voltage column index!")
+            else:
+                tempv.append(int(temp))
+        if len(tempv)!=0:
+            self._colvs = check_iter(tempv)
+        else:
+            print("Can't get measure index from the inventory, please add it manually!")
+
+        ### extract_infos
+        self.extract_infos()
+    
+    def _check_unique(self, key):
+        a = self.data_set.loc[:,key].to_numpy()
+        if (a[0] == a).all():
+            return a[0]
+        else:
+            return None
+
     def set_columns(self, col_current, col_voltages: int|list):
         self._colc = col_current
         self._colvs = check_iter(col_voltages)
