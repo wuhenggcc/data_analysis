@@ -265,6 +265,8 @@ class PhysNum():
         Create PhysNum instance from a string. e.g. "1k", "1.6M" or '1000'.
         """
         value_str = str(value_str)
+        if not len(value_str):
+            raise ValueError(f"Can't convert {value_str} to PhysNum.")
         try:
             temp_scale = Scale.from_prefix(value_str[-1])
             temp_value = float(value_str[:-1])

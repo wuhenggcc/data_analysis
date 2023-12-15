@@ -24,12 +24,13 @@ class DataInventory():
         inventory['measure_1'] = []
         inventory['measure_2'] = []
         inventory['measure_3'] = []
+        inventory['idx_temperature'] = []
+        inventory['idx_field'] = []
         inventory['idx_source'] = []
         inventory['idx_measure_1'] = []
         inventory['idx_measure_2'] = []
         inventory['idx_measure_3'] = []
-        inventory['label'] = []
-        inventory['remark'] = []
+        inventory['idx_time'] = []
         return inventory
 
     @classmethod
@@ -95,6 +96,9 @@ class DataInventory():
                 else:
                     self.inventory.loc[idx, f'idx_measure_{measure_count}'] = self._get_column_index(title_infos, f'meas_volt_X_{fn_info[1:]}')
                 measure_count += 1
+        self.inventory.loc[idx, f'idx_temperature'] = self._get_column_index(title_infos, 'temperature')
+        self.inventory.loc[idx, f'idx_field'] = self._get_column_index(title_infos, 'field')
+        self.inventory.loc[idx, f'idx_time'] = self._get_column_index(title_infos, 'elapsed_time')
 
     def _read_title(self, idx):
         with open(os.path.join(self.inventory.loc[idx,'filedir'], self.inventory.loc[idx,'filename']+'.dat')) as rf:

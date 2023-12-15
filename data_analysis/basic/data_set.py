@@ -35,11 +35,18 @@ class DataSet():
     
     @classmethod
     def from_inventory(cls, data_inventory: pd.DataFrame):
+        print("Ab_from_inventory")
+
         #columns = ['filename', 'temperature', 'current', 'field']
         #data_set = data_inventory.loc[:,columns]
         for idx in data_inventory.index:
             tempdata = RawData.from_file(data_inventory.loc[idx, 'filedir'], data_inventory.loc[idx, 'filename']+'.dat')
             data_inventory.loc[idx, 'data'] = tempdata
+            for key in ['temperature', 'field', 'current']:
+                try:
+                    data_inventory.loc[idx, key] = PhysNum.from_str(data_inventory.loc[idx, key])
+                except ValueError:
+                    continue
         meta = {}
         meta['units'] = {}
         meta['units']['temperature'] = 'K'
@@ -307,7 +314,7 @@ class DataSet():
                 label = label[:-1] + suffix
             else:
                 label += suffix
-            self.data_set['label'][idx] = label
+            self.data_set.loc[idx,'label'] = label
 
     def set_labels(self, row, new_label):
         self.data_set.loc[row, 'label'] = new_label
