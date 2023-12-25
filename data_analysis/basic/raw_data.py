@@ -431,14 +431,20 @@ class RawData():
         if label is not None:
             self.set_label(new_col,label)
     
-    def cal_deri(self, xcol, ycol):
+    def cal_deri(self, xcol, ycol, key=None, unit='Ohm', label=None):
         try:
             newunit = self._columns['unit'][ycol]/self._columns['unit'][xcol]
         except TypeError:
             newunit = 'a.u.'
-        newkey = f'd{ycol}/d{xcol} ({newunit})'
+        if key is None:
+            newkey = f'd{ycol}/d{xcol} ({newunit})'
+        else:
+            newkey = key
         self.data[newkey] = np.gradient(self.data.iloc[:,ycol])/np.gradient(self.data.iloc[:,xcol])
         self.update_columns()
+        new_col = self.data.columns.get_loc(newkey)
+        if label is not None:
+            self.set_label(new_col,label)
 
     def export_data(self, filepath, filename):
         if not os.path.exists(filepath):

@@ -9,7 +9,6 @@ from matplotlib import cm
 from data_analysis.general import (axes_default, check_iter, linear_fit)
 from data_analysis.basic import RawData, DataSet
 from data_analysis.quantity import PhysNum, PhysVar, PhysUnit, Scale
-from .mapping_data import MappingData
 
 
 class PeakFinder():
@@ -21,7 +20,7 @@ class PeakFinder():
     5. export_peaks()
     """
 
-    def __init__(self, mapping_data: MappingData, dvdionly=False) -> None:
+    def __init__(self, mapping_data, dvdionly=False) -> None:
         self.mpdata = mapping_data
         self.dvdionly = dvdionly
         self._check_mpdata()
@@ -37,11 +36,13 @@ class PeakFinder():
     
     def reset_peaks(self):
         self.mpdata.data_set['peaks'] = ''
-
+    
+    """
     def set_columns(self, col_diffv):
         self._coldv = col_diffv
         if not self.dvdionly:
             self._colv = int(self.mpdata.ds.loc[0,self.mpdata.data_key].columns.loc[self._coldv, 'full'][1])
+    """
 
     def get_index(self, xvalue):
         xtemp = self.mpdata.ds.iloc[:,self.mpdata._base_idx]
@@ -73,7 +74,7 @@ class PeakFinder():
         self.rel_height=0.5
         self.plateau_size=None
 
-    def peak_finder(self, method='scipy', rows=None, **kwargs):
+    def extract_peaks(self, method='scipy', rows=None, **kwargs):
         match method:
             case 'scipy':
                 print("If the results are not good enough, try to play with the parameter self.prominence.")
@@ -109,32 +110,35 @@ class PeakFinder():
             for idx in indices:
                 fig,ax = plt.subplots()
                 tempdata = self.mpdata.ds.loc[idx,self.mpdata.data_key]
-                xx = tempdata.data.iloc[:,self.mpdata._colc]
+                xx = tempdata.data.iloc[:,self.mpdata.ds.loc[idx, 'idx_source']]
                 match mode:
                     case 'iv':
-                        yy = tempdata.data.iloc[:,self._colv]
-                        pyy = self.mpdata.ds.loc[idx,'peaks'].data.iloc[:, self._colv]
+                        colv = self.mpdata._search_measure(idx)[1]
+                        yy = tempdata.data.iloc[:, colv]
+                        pyy = self.mpdata.ds.loc[idx,'peaks'].data.iloc[:, colv]
                     case 'dvdi':
-                        yy = tempdata.data.iloc[:,self._coldv]
-                        pyy = self.mpdata.ds.loc[idx,'peaks'].data.iloc[:, self._coldv]
+                        coldv = self.mpdata._search_measure(idx)[2]
+                        yy = tempdata.data.iloc[:, coldv]
+                        pyy = self.mpdata.ds.loc[idx,'peaks'].data.iloc[:, coldv]
                 ax.plot(xx, yy)
                 ax.set_title(self.mpdata.ds.loc[idx,'filename'])
-                pxx = self.mpdata.ds.loc[idx,'peaks'].data.iloc[:, self.mpdata._colc]
+                pxx = self.mpdata.ds.loc[idx,'peaks'].data.iloc[:, self.mpdata.ds.loc[idx, 'idx_source']]
                 ax.plot(pxx,pyy,ls='',marker='x',ms=10,mec='darkorange')
         else:
-            fig,ax,axcb = self.mpdata.mapping(self._coldv, rescale=False, auto_climit=True)
+            fig,ax,axcb = self.mpdata.mapping()
             for idx in indices:
                 tempdata = self.mpdata.ds.loc[idx,'peaks']
-                tempx = self.mpdata.data_set.iloc[idx,self.mpdata.base_idx]
+                tempx = self.mpdata.data_set.loc[idx,self.mpdata.base]
                 if isinstance(tempdata, RawData):
-                    xx = [tempx for item in tempdata.data.iloc[:, self.mpdata._colc]]
-                    yy = tempdata.data.iloc[:, self.mpdata._colc]
+                    xx = [tempx for item in tempdata.data.iloc[:, self.mpdata.ds.loc[idx, 'idx_source']]]
+                    yy = tempdata.data.iloc[:, self.mpdata.ds.loc[idx, 'idx_source']]
                     ax.plot(xx,yy,ls='',marker='x',ms=10,mec='lightgreen')
             return fig, ax, axcb
 
     def scipy_find_peaks(self, idx):
         tempdata = self.mpdata.data_set.loc[idx, self.mpdata.data_key]
-        peaks,_ = signal.find_peaks(tempdata.data.iloc[:,self._coldv], self.height, self.threshold,\
+        coly = self.mpdata._search_measure(idx)[2]
+        peaks,_ = signal.find_peaks(tempdata.data.iloc[:,coly], self.height, self.threshold,\
                                    self.distance, self.prominence, self.width, self.wlen,\
                                    self.rel_height, self.plateau_size)
         return peaks
@@ -293,14 +297,14 @@ class PeakFinder():
         """
         create folder in the folder of sample ID and export data there.
         """
-        temppath = self.mpdata._picpath
-        temppath = os.path.join(temppath, os.pardir)
+        temppath = os.getcwd()
         temppath = os.path.join(temppath, 'extracted_peaks')
         temppath = os.path.join(temppath, f'Peaks_{subfilepath}')
         for idx in self.mpdata.data_set.index:
-            filename_infos = self.mpdata.data_set.loc[idx, 'filename'].split('_')
-            voltage_info = self.mpdata.data_set.loc[idx,self.mpdata.data_key].columns.loc[self._colv, 'short'].split('_')[-1]
-            filename = '_'.join(['Peaks',filename_infos[3],'V'+voltage_info,filename_infos[-1]])
+            filename = '_'.join(['Peaks',f'I_{self.mpdata.source}',f'V_{self.mpdata.measure}',str(self.mpdata.ds.loc[idx, self.mpdata.base])])
             temp = self.mpdata.data_set.loc[idx, 'peaks']
             newname = filename+'.dat'
             temp.export_data(temppath, newname)
+
+    def set_prominence(self, new_value):
+        self.prominence = new_value

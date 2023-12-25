@@ -3,6 +3,7 @@ import os
 from data_analysis.basic import AbDataSeries
 from data_analysis.curves import MappingData
 from data_analysis.general import make_colors, check_iter, axes_default
+from data_analysis.quantity import PhysNum
 
 class IVSeries(AbDataSeries):
     """
@@ -12,9 +13,9 @@ class IVSeries(AbDataSeries):
     4. plot_all()
     5. plot_individuals()
     """
-    def __init__(self, data_set, metadata=None, base='field') -> None:
+    def __init__(self, data_set, base='field', metadata=None) -> None:
         #print('init iv')
-        super().__init__(data_set, metadata, base)
+        AbDataSeries.__init__(self, data_set, base, metadata)
         #print(self.meta)
 
     @property
@@ -29,43 +30,23 @@ class IVSeries(AbDataSeries):
 
     def init_from_inventory(self):
         ### check idx source:
-        a = self.data_set.loc[:,'idx_source'].to_numpy() # s.values (pandas<0.24)
-        if (a[0] == a).all():
-            self._colc = int(a[0])
-        else:
-            print("Can't get source index from the inventory, seems the data set has different current column index!")
+        #self._check_idx('idx_source')
         ### check measure indices
-        tempv = []
-        for idx in range(1,4,1):
-            temp = self._check_unique(f'idx_measure_{idx}')
-            if temp is None:
-                print("Can't get measure index from the inventory, seems the data set has different voltage column index!")
-            elif temp == '':
-                continue
-            else:
-                tempv.append(int(temp))
-        if len(tempv)!=0:
-            self._colvs = check_iter(tempv)
-        else:
-            print("Can't get measure index from the inventory, please add it manually!")
+        #self._check_idx_voltages()
         ### extract_infos
-        self._base_idx = self.ds.columns.get_loc(self._meta['base'])
-        self.sort(self.base_idx)
-        ###
-        self.batch_set(self.data_set.index, 'gen_label',self._colvs, prefix='V')
-        self.create_labels(self.base_idx, infosuffix=AbDataSeries._base_map[self._meta['base']]['unit'])
-        self.batch_set(self.data_set.index, 'auto_scale', self._colc)
-    
-    def _check_unique(self, key):
-        a = self.data_set.loc[:,key].to_numpy()
-        if (a[0] == a).all():
-            return a[0]
-        else:
-            return None
-
-    def set_columns(self, col_current, col_voltages: int|list):
-        self._colc = col_current
-        self._colvs = check_iter(col_voltages)
+        #self._base_idx = self.ds.columns.get_loc(self._meta['base'])
+        self.sort(self.base)
+        ### generate labels and rescale
+        for idx in self.ds.index:
+            #self.batch_set(idx, 'auto_scale', self.ds.loc[idx, 'idx_source'])
+            for count in range(1,4):
+                self.batch_set(idx, 'gen_label', self.ds.loc[idx, f'idx_measure_{count}'], prefix='V')
+        self.create_labels(self.base, infosuffix=AbDataSeries._base_map[self._meta['base']]['unit'])
+        sources = self.ds.loc[:,'source'].unique()
+        measures = [self.ds.loc[:,f'measure_{count}'].unique().item() for count in range(1,4)]
+        print("The following sources and measures can be used to plot:\n"+
+              f"sources: {sources}\n"+
+              f"measures: {measures}")
 
     def extract_infos(self):
         match self._meta['base']:
@@ -80,17 +61,28 @@ class IVSeries(AbDataSeries):
         if gen_label:
             self.batch_set(self.data_set.index, 'gen_label',self._colvs, prefix='V')
         if create_labels:
-            self.create_labels(self.base_idx, infosuffix=AbDataSeries._base_map[self._meta['base']]['unit'])
+            self.create_labels(self.base, infosuffix=AbDataSeries._base_map[self._meta['base']]['unit'])
         if rescale:
-            self.batch_set(self.data_set.index, 'auto_scale', self._colc)
+            self.batch_set(self.data_set.index, 'auto_scale', self._colx)
             unit=kwargs.get('unit')
             if unit is None:
                 unit = 'm'
             self.batch_set(self.data_set.index, 'rescale', self._colvs, unit)
     
-    def plot_all(self, voltage_column: int, picname=None):
-        self.set_colors()
-        fig,ax=self.shows(self.data_set.index, self._colc, voltage_column, 'iv')
+    def _search_measure(self, idx):
+        for count in range(1,4):
+            if self.measure in self.ds.loc[idx, f'measure_{count}']:
+                colv = self.ds.loc[idx, f'idx_measure_{count}']
+        return colv
+
+    def plot_all(self, rescale=True, picname=None):
+        ycols = []
+        for idx in self.ds.index:
+            ycols.append(self._search_measure(idx))
+        if rescale:
+            self.aligned_rescale(self.ds.index, 'idx_source')
+            self.aligned_rescale(self.ds.index, [f'idx_measure_{count}' for count in range(1,4)])
+        fig,ax = self.shows_array(self.ds.index, self.ds.loc[:,'idx_source'], ycols, plottype='iv')
         self.show_legend(ax)
         if picname is None:
             return fig,ax
@@ -98,20 +90,57 @@ class IVSeries(AbDataSeries):
             picname = picname
             self.save_fig(self._picpath, picname)
     
-    def plot_individuals(self, picname_prefix):
-        curs = [self._colc for idx in self._colvs]
+    def plot_each(self, rescale=True, picname_prefix=None):
         #print(curs)
         for idx in self.data_set.index:
-            fig,ax=self.show(idx, curs, self._colvs, 'iv')
+            if rescale:
+                self.aligned_rescale(self.ds.index, [f'idx_measure_{count}' for count in range(1,4)])
+                self.batch_set(idx, 'auto_scale', self.ds.loc[idx, 'idx_source'])
+            colys = self.get_measures(idx)
+            colxs = [self.ds.loc[idx, 'idx_source'] for i in range(len(colys))]
+            fig,ax=self.show(idx, colxs, colys, 'iv')
             ax.legend(frameon=False)
-            picname=picname_prefix+'_'+str(self.ds.loc[idx,'label'])
-            self.save_fig(self._picpath, picname)
+            if picname_prefix is not None:
+                picname=picname_prefix+'_'+str(self.ds.loc[idx,'label'])
+                self.save_fig(self._picpath, picname)
     
-    def init_mapping_data(self):
-        pass
+    def aligned_rescale(self, rows, keys):
+        rows = check_iter(rows)
+        keys = check_iter(keys)
+        tempmax = []
+        for idx in rows:
+            for key in keys:
+                tempvalue = self.ds.loc[idx, self.data_key].data.iloc[:,self.ds.loc[idx, key]].abs().max()
+                tempunit = self.ds.loc[idx, self.data_key].columns.loc[self.ds.loc[idx, key],'unit']
+                tempmax.append(PhysNum(tempvalue, tempunit.scale))
+        temp = max(tempmax)
+        temp.auto_scale()
+        new_scale = str(temp.scale)
+        for key in keys:
+            self.batch_set(rows,'rescale',self.ds.loc[idx, key], new_scale)
 
-    def init_peak_finder(self):
-        pass
+    def get_measures(self, idx):
+        templist = [self.ds.loc[idx, f'idx_measure_{count}'] for count in range(1,4)]
+        msr_list = [x for x in templist if x != '']
+        return msr_list
+
+    def init_mapping_data(self):
+        ### For using all the methods in PeakFInder class
+        self.mapping_data = MappingData(self.data_set, self.base, self.meta)
+        self.mapping_data.create_mapping_data()
+        self.mapping_data.cal_diff()
+        self.mapping_data._show_sources_measures()
+
+    def sync_parameters(self):
+        self.mapping_data.source = self.source
+        self.mapping_data.measure = self.measure
+        self.mapping_data.picpath = self.picpath
+
+    def __getattr__(self, attr):
+        if hasattr(self.mapping_data, attr):
+            return getattr(self.mapping_data, attr)
+        else:
+            raise AttributeError(f"'Car' object has no attribute '{attr}'")
 
     def show_guide(self):
         print("*data from DataInventory:\n -self.init_from_inventory()")

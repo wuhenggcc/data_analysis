@@ -10,6 +10,7 @@ from data_analysis.quantity import PhysNum, PhysVar, PhysUnit, Scale
 
 class DataSet():
     def __init__(self, data_set, metadata=None) -> None:
+        #print('init ds')
         self.data_set = data_set
         self.set_colors(len(self.data_set.index))
         if metadata is None:
@@ -35,18 +36,22 @@ class DataSet():
     
     @classmethod
     def from_inventory(cls, data_inventory: pd.DataFrame):
-        print("Ab_from_inventory")
-
+        #print("from_inventory")
         #columns = ['filename', 'temperature', 'current', 'field']
         #data_set = data_inventory.loc[:,columns]
         for idx in data_inventory.index:
-            tempdata = RawData.from_file(data_inventory.loc[idx, 'filedir'], data_inventory.loc[idx, 'filename']+'.dat')
-            data_inventory.loc[idx, 'data'] = tempdata
-            for key in ['temperature', 'field', 'current']:
-                try:
-                    data_inventory.loc[idx, key] = PhysNum.from_str(data_inventory.loc[idx, key])
-                except ValueError:
-                    continue
+            data_inventory.loc[idx, 'data'] = RawData.from_file(data_inventory.loc[idx, 'filedir'], data_inventory.loc[idx, 'filename']+'.dat')
+            for key in data_inventory.columns:
+                if 'idx' in key:
+                    try:
+                        data_inventory.loc[idx, key] = int(data_inventory.loc[idx, key])
+                    except ValueError:
+                        pass
+                if key in ['temperature', 'field', 'current']:
+                    try:
+                        data_inventory.loc[idx, key] = PhysNum.from_str(data_inventory.loc[idx, key])
+                    except ValueError:
+                        pass
         meta = {}
         meta['units'] = {}
         meta['units']['temperature'] = 'K'
@@ -195,7 +200,10 @@ class DataSet():
         cols = check_iter(cols)
         keys = []
         for col in cols:
-            keys.append(self.data_set.columns[col])
+            if isinstance(col, int):
+                keys.append(self.data_set.columns[col])
+            else:
+                keys.append(col)
         self.data_set = self.data_set.sort_values(by = keys, ignore_index=True, **kwargs)
 
     def show(self, row, xcol, ycol, plottype='xy',colors=None, **kwargs):
@@ -261,11 +269,18 @@ class DataSet():
         rows = check_iter(rows)
         if colors is None:
             for row in rows:
-                self.data_set[self.data_key][row].plot_simple(ax, xcol, ycol, self.data_set['label'][row], color=self.colors[row], **kwargs)
+                self.data_set.loc[row, self.data_key].plot_simple(ax, xcol, ycol, label = self.data_set['label'][row], color=self.colors[row], **kwargs)
         else:
             for ridx, row in enumerate(rows):
-                self.data_set[self.data_key][row].plot_simple(ax, xcol, ycol, self.data_set['label'][row], color=colors[ridx], **kwargs)
+                self.data_set.loc[row, self.data_key].plot_simple(ax, xcol, ycol, label = self.data_set['label'][row], color=colors[ridx], **kwargs)
     
+    def shows_array(self, rows, xcols, ycols, plottype=None, **kwargs):
+        self.fig, ax = self.shows(rows[0], xcols[0], ycols[0], plottype, **kwargs)
+        for idx in range(1, len(rows)):
+            #print(rows[idx],xcols[idx],ycols[idx])
+            self.add_shows(ax, rows[idx], xcols[idx], ycols[idx], **kwargs)
+        return self.fig, ax
+
     def create_labels(self, infos, rows=None, prefix=None, suffix=None, new_scale=None, digits=None, infoprefix=None, infosuffix=None):
         """too complicate"""
         if 'label' not in self.ds.columns:
@@ -305,7 +320,10 @@ class DataSet():
                 continue
             label = prefix
             for info_idx, info in enumerate(infos):
-                item = self.data_set.loc[idx, self.data_set.columns[info]]
+                if isinstance(info, int):
+                    item = self.data_set.loc[idx, self.data_set.columns[info]]
+                elif isinstance(info, str):
+                    item = self.data_set.loc[idx, info]
                 if isinstance(item, PhysNum):
                     label = label + item.output(new_scale[info_idx], digits[info_idx], infoprefix[info_idx], infosuffix[info_idx]) +'_'
                 elif isinstance(item, str):
@@ -373,18 +391,21 @@ class DataSet():
         ax.legend(prop=ft, **kwargs)
 
     def auto_scale_info(self, datacol, new_scale=None, digits=None):
-        key = self.data_set.columns[datacol]
+        if isinstance(datacol, int):
+            key = self.data_set.columns[datacol]
+        else:
+            key = datacol
         current_unit = PhysUnit.from_str(self._meta['units'][key])
         if new_scale is None:
-            temp_num = max(abs(self.data_set.iloc[:,datacol].max().rvalue), abs(self.data_set.iloc[:,datacol].min().rvalue))
+            temp_num = max(abs(self.data_set.loc[:,datacol].max().rvalue), abs(self.data_set.loc[:,datacol].min().rvalue))
             temp_num = PhysNum.from_str(temp_num)
             prev_temp_num_scale = temp_num.scale
             temp_num.auto_scale()
-            self.data_set.iloc[:,datacol] = self.data_set.iloc[:,datacol] / (temp_num.scale-prev_temp_num_scale).ratio
+            self.data_set.loc[:,datacol] = self.data_set.loc[:,datacol] / (temp_num.scale-prev_temp_num_scale).ratio
             new_unit_scale = temp_num.scale - prev_temp_num_scale + current_unit.scale
         else:
             new_unit_scale = Scale.from_prefix(new_scale)
-            self.data_set.iloc[:,datacol] = self.data_set.iloc[:,datacol] / (new_unit_scale-current_unit.scale).ratio
+            self.data_set.loc[:,datacol] = self.data_set.iloc[:,datacol] / (new_unit_scale-current_unit.scale).ratio
         if (digits is not None) and (digits > 0):
             for num in self.data_set.iloc[:,datacol]:
                 num._value = round(num._value, digits)
@@ -436,3 +457,4 @@ class DataSet():
                 aligned_data.append('')
         self.data_set['aligned_data'] = aligned_data
         self.data_key='aligned_data'
+
