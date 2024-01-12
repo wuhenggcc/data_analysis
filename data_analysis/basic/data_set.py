@@ -39,17 +39,20 @@ class DataSet():
         #print("from_inventory")
         #columns = ['filename', 'temperature', 'current', 'field']
         #data_set = data_inventory.loc[:,columns]
-        for idx in data_inventory.index:
-            data_inventory.loc[idx, 'data'] = RawData.from_file(data_inventory.loc[idx, 'filedir'], data_inventory.loc[idx, 'filename']+'.dat')
-            for key in data_inventory.columns:
+        if 'data' not in data_inventory.inventory.columns:
+            temp = ['' for idx in data_inventory.inventory.index]
+            data_inventory.inventory.insert(len(data_inventory.inventory.columns), 'data', temp)
+        for idx in data_inventory.inventory.index:
+            data_inventory.inventory.loc[idx, 'data'] = RawData.from_file(data_inventory.inventory.loc[idx, 'filedir'], data_inventory.inventory.loc[idx, 'filename']+'.dat')
+            for key in data_inventory.inventory.columns:
                 if 'idx' in key:
                     try:
-                        data_inventory.loc[idx, key] = int(data_inventory.loc[idx, key])
+                        data_inventory.inventory.loc[idx, key] = int(data_inventory.inventory.loc[idx, key])
                     except ValueError:
                         pass
                 if key in ['temperature', 'field', 'current']:
                     try:
-                        data_inventory.loc[idx, key] = PhysNum.from_str(data_inventory.loc[idx, key])
+                        data_inventory.inventory.loc[idx, key] = PhysNum.from_str(data_inventory.inventory.loc[idx, key])
                     except ValueError:
                         pass
         meta = {}
@@ -59,7 +62,7 @@ class DataSet():
         meta['units']['current'] = 'A'
         meta['colors'] = {}
         meta['datakey']='data'
-        return cls(data_inventory.reset_index(drop=True), meta)
+        return cls(data_inventory.inventory.reset_index(drop=True), meta)
 
     @property
     def ds(self):
@@ -235,7 +238,7 @@ class DataSet():
         ax2 = self.data_set[self.data_key][row].add_twin(ax, xcol, ycol, colors, **kwargs)
         return ax2
 
-    def shows(self, rows, xcol, ycol, plottype=None, colors = None, **kwargs):
+    def shows(self, rows, xcol, ycol, plottype=None, colors = None, markers = None, **kwargs):
         """
         supported keyword arguments:
         mask_ol: (default: False)
@@ -249,14 +252,19 @@ class DataSet():
         rows = check_iter(rows)
         if colors is None:
             colors=self.colors
+        if markers is not None:
+            markers = check_iter(markers)
         for ridx, row in enumerate(rows):
             if 'label' in self.data_set.columns:
                 templabel = self.data_set['label'][row]
             else:
                 templabel = None
-            self.data_set[self.data_key][row].plot_simple(ax, xcol, ycol, label=templabel, color=colors[ridx], **kwargs)
+            if markers is None:
+                self.data_set[self.data_key][row].plot_simple(ax, xcol, ycol, label=templabel, color=colors[ridx], **kwargs)
+            else:
+                self.data_set[self.data_key][row].plot_simple(ax, xcol, ycol, label=templabel, color=colors[ridx], marker=markers[ridx], fillstyle='none', **kwargs)
             
-        self.set_axis_labels(rows[-1], ax, xcol, ycol)
+        self.set_axis_labels(ax, rows[-1], xcol, ycol)
         axes_default(ax)
         return self.fig, ax
     
@@ -327,7 +335,14 @@ class DataSet():
                 if isinstance(item, PhysNum):
                     label = label + item.output(new_scale[info_idx], digits[info_idx], infoprefix[info_idx], infosuffix[info_idx]) +'_'
                 elif isinstance(item, str):
-                    label = label + item+'_'
+                    if infoprefix[info_idx] is None:
+                        label = label+item
+                    else:
+                        label = label+infoprefix[info_idx]+item
+                    if infosuffix[info_idx] is None:
+                        label = label+'_'
+                    else:
+                        label = label+infosuffix[info_idx]+'_'
             if suffix == '':
                 label = label[:-1] + suffix
             else:
@@ -337,8 +352,8 @@ class DataSet():
     def set_labels(self, row, new_label):
         self.data_set.loc[row, 'label'] = new_label
 
-    def set_axis_labels(self, row, ax, xcol=None, ycol=None, xlabel=None, ylabel=None):
-        self.data_set.loc[row, self.data_key].set_axis_labels(ax, xcol, ycol, xlabel, ylabel)
+    def set_axis_labels(self, ax, row, xcol, ycol, xlabel=None, ylabel=None, xunit=None, yunit=None):
+        self.data_set.loc[row, self.data_key].set_axis_labels(ax, xcol, ycol, xlabel, ylabel, xunit, yunit)
 
     def set_colors(self, nums=None, colormap='rainbow'):
         if nums is None:
@@ -405,7 +420,7 @@ class DataSet():
             new_unit_scale = temp_num.scale - prev_temp_num_scale + current_unit.scale
         else:
             new_unit_scale = Scale.from_prefix(new_scale)
-            self.data_set.loc[:,datacol] = self.data_set.iloc[:,datacol] / (new_unit_scale-current_unit.scale).ratio
+            self.data_set.loc[:,datacol] = self.data_set.loc[:,datacol] / (new_unit_scale-current_unit.scale).ratio
         if (digits is not None) and (digits > 0):
             for num in self.data_set.iloc[:,datacol]:
                 num._value = round(num._value, digits)
@@ -458,3 +473,5 @@ class DataSet():
         self.data_set['aligned_data'] = aligned_data
         self.data_key='aligned_data'
 
+    def __repr__(self) -> str:
+        return "DataSet instance"

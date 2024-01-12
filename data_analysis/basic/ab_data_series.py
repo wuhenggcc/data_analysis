@@ -30,7 +30,6 @@ class AbDataSeries(DataSet, ABC):
         #self._check_base()
         temppicpath=os.getcwd()
         self._picpath = os.path.join(temppicpath, 'temppics')
-        self._base_idx = 0
     
     def _check_base(self):
         if self._meta['base'] not in AbDataSeries._base_map.keys():
@@ -53,6 +52,14 @@ class AbDataSeries(DataSet, ABC):
         """
         temppicpath=os.getcwd()
         self._picpath = os.path.join(temppicpath, newpath)
+
+    @property
+    def subtype(self):
+        return self._subtype
+    
+    @subtype.setter
+    def subtype(self, new_subtype):
+        self._subtype = new_subtype
 
     @property
     def base(self):
@@ -90,11 +97,15 @@ class AbDataSeries(DataSet, ABC):
             print("Can't get source index from the inventory, seems the data set has different current column index!")
 
     def _show_sources_measures(self):
-        sources = self.ds.loc[:,'source'].unique()
-        measures = [self.ds.loc[:,f'measure_{count}'].unique().item() for count in range(1,4)]
+        self.sources = self.ds.loc[:,'source'].unique()
+        self.measures = [self.ds.loc[:,f'measure_{count}'].unique().item() for count in range(1,4)]
         print("The following sources and measures can be used to plot:\n"+
-              f"sources: {sources}\n"+
-              f"measures: {measures}")
+              f"sources: {self.sources}\n"+
+              f"measures: {self.measures}")
+        if len(self.sources)==1:
+            self.source = self.sources[0]
+        if len(self.measures)==1:
+            self.measure=self.measures[0]
 
     def _check_idx_voltages(self):
         ### check measure indices
@@ -130,3 +141,4 @@ class AbDataSeries(DataSet, ABC):
     @abstractmethod
     def show_guide(self):
         pass
+

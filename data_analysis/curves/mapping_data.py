@@ -178,9 +178,12 @@ class MappingData(AbDataSeries):
         for idx in self.data_set.index:
             colc = self.data_set.loc[idx, 'idx_source']
             tempdata = self.data_set.loc[idx, 'data'].data
-            zero_index = tempdata.loc[tempdata.iloc[:,colc]==0].index
-            max_index = tempdata.loc[tempdata.iloc[:,colc]==tempdata.iloc[:,colc].max()].index
-            min_index = tempdata.loc[tempdata.iloc[:,colc]==tempdata.iloc[:,colc].min()].index
+            try:
+                zero_index = tempdata.loc[tempdata.iloc[:,colc]==0].index
+                max_index = tempdata.loc[tempdata.iloc[:,colc]==tempdata.iloc[:,colc].max()].index
+                min_index = tempdata.loc[tempdata.iloc[:,colc]==tempdata.iloc[:,colc].min()].index
+            except ValueError:
+                raise ValueError(f"{idx} has wrong data format!")
             #print(idx, zero_index, max_index, min_index)
             # there is a potential bug here, if the index is not ordered number, then the syntax below will cause a bug!
             if len(zero_index)==3:
@@ -281,8 +284,54 @@ class MappingData(AbDataSeries):
     def init_peak_finder(self, dvdi=False):
         self.peak_finder = PeakFinder(self, dvdi)
     
-    def __getattr__(self, attr):
-        if hasattr(self.peak_finder, attr):
-            return getattr(self.peak_finder, attr)
+    def auto_plot(self, picpath=None, suffix=None):
+        self.init_from_inventory()
+        if picpath is None:
+            self.picpath = 'IVmap_pics'
         else:
-            raise AttributeError(f"'PeakFinder' object has no attribute '{attr}'")
+            self.picpath = picpath
+        extra_info=self._get_extra_info()
+        if suffix is None:
+            suffix = ''
+        else:
+            suffix = '_'+suffix
+        for measure in self.measures:
+            if measure == '':
+                continue
+            self.measure = measure
+            self.init_mapping()
+            self.mapping(f'IVmap_I{self.source}_V{self.measure}{extra_info}{suffix}')
+    
+    def auto_peak(self, prominence=1, prefix=None, suffix=None):
+        if prefix is None:
+            prefix = 'IVmap'
+        if suffix is None:
+            suffix = ''
+        else:
+            suffix = '_'+str(suffix)
+        for measure in self.measures:
+            if measure == '':
+                continue
+            self.measure = measure
+            self.init_mapping()
+            self.init_peak_finder()
+            self.peak_finder.set_prominence(prominence)
+            self.peak_finder.extract_peaks()
+            self.peak_finder.examine_peaks()
+            extra_info=self._get_extra_info()
+            self.peak_finder.export_peaks(f'{prefix}_I{self.source}_V{self.measure}{extra_info}{suffix}')
+        
+    def _get_extra_info(self):
+        if self.base == 'temperature':
+            extra_info = self.ds.loc[:,'field'].unique()
+            if len(extra_info)==1:
+                result = '_'+str(extra_info[0])+'T'
+            else:
+                result=''
+        elif self.base == 'field':
+            extra_info = self.ds.loc[:,'temperature'].unique()
+            if len(extra_info)==1:
+                result = '_'+str(extra_info[0])+'K'
+            else:
+                result=''
+        return result

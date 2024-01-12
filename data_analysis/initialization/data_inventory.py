@@ -7,6 +7,27 @@ from data_analysis.quantity import PhysNum
 from data_analysis.general import check_iter
 
 class DataInventory():
+    _dtype = {
+        'filedir': str,
+        'filename': str,
+        'type': str,
+        'subtype': str,
+        'temperature': str,
+        'current': str,
+        'field': str,
+        'source': str,
+        'measure_1': str,
+        'measure_2': str,
+        'measure_3': str,
+        'idx_temperature': str,
+        'idx_field': str,
+        'idx_source': str,
+        'idx_measure_1': str,
+        'idx_measure_2': str,
+        'idx_measure_3': str,
+        'idx_time': str,
+    }
+
 
     def __init__(self, inventory: pd.DataFrame) -> None:
         self.inventory = inventory
@@ -33,6 +54,7 @@ class DataInventory():
         inventory['idx_time'] = []
         return inventory
 
+
     @classmethod
     def init_from_filedir(cls, filedir=None):
         if filedir is None:
@@ -58,7 +80,7 @@ class DataInventory():
             temppath = os.getcwd()
             filepath = os.path.join(temppath, 'data_inventory')
             filepath = os.path.join(filepath, 'data_inventory.json')
-        tempdf = pd.read_json(filepath, orient='records', lines=True)
+        tempdf = pd.read_json(filepath, orient='records', lines=True, dtype=DataInventory._dtype)
         return cls(tempdf)
     
     def analyze_filename(self):
@@ -172,29 +194,32 @@ class DataInventory():
         """
         set the field value of multiple rows to a same value.
         """
-        self.set_value('field', rows, field_value)
+        self.set_value(rows, 'field', field_value)
 
     def set_temperature(self, rows, temperature_value: int|float|str):
         """
         set the temperature value of multiple rows to a same value.
         """
-        self.set_value('temperature', rows, temperature_value)
+        self.set_value(rows, 'temperature', temperature_value)
 
     def set_current(self, rows, current_value: int|float|str):
         """
         set the current value of multiple rows to a same value.
         """
-        self.set_value('current', rows, current_value)
+        self.set_value(rows, 'current', current_value)
     
-    def set_value(self, key, rows, value):
+    def set_value(self, rows, key, value, string=False):
         if isinstance(value, int|float):
             value = str(value)
         rows = check_iter(rows)
         for row in rows:
-            try:
-                self.inventory.loc[row, key] = PhysNum.from_str(value)
-            except ValueError:
-                print(f"Can't convert {value} into a valid number.")
+            if string:
+                self.inventory.loc[row, key] = value
+            else:
+                try:
+                    self.inventory.loc[row, key] = PhysNum.from_str(value)
+                except ValueError:
+                    print(f"Can't convert {value} into a valid number.")
 
     def get_value(self, key, rows, col, start=0, end=None):
         for row in rows:
@@ -251,3 +276,13 @@ class DataInventory():
     def get_lastest_folder(self):
         return self.inventory['filedir'].iloc[-1]
     
+    def get(self, **kwargs):
+        tempinventory = self.inventory
+        for key, value in kwargs.items():
+            if key in self.inventory.columns:
+                tempinventory = tempinventory.loc[tempinventory[key]==value]
+        return DataInventory(tempinventory)
+
+    def drop(self, rows):
+        rows = check_iter(rows)        
+        self.inventory = self.inventory.drop(rows)

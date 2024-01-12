@@ -301,7 +301,9 @@ class PeakFinder():
         temppath = os.path.join(temppath, 'extracted_peaks')
         temppath = os.path.join(temppath, f'Peaks_{subfilepath}')
         for idx in self.mpdata.data_set.index:
-            filename = '_'.join(['Peaks',f'I_{self.mpdata.source}',f'V_{self.mpdata.measure}',str(self.mpdata.ds.loc[idx, self.mpdata.base])])
+            filename_infos = self.mpdata.data_set.loc[idx, 'filename'].split('_')
+            #filename = '_'.join(['Peaks',f'I{self.mpdata.source}',f'V{self.mpdata.measure}',str(self.mpdata.ds.loc[idx, self.mpdata.base])])
+            filename = '_'.join(['Peaks',f'I{self.mpdata.source}',f'V{self.mpdata.measure}', filename_infos[-1]])
             temp = self.mpdata.data_set.loc[idx, 'peaks']
             newname = filename+'.dat'
             temp.export_data(temppath, newname)

@@ -15,9 +15,8 @@ class IV2p(DataSet):
     -------------------------------------------------------------
     """
 
-    def __init__(self, data_set, picpath):
-        super().__init__(data_set)
-        self._picpath = picpath
+    def __init__(self, data_set, metadata=None):
+        DataSet.__init__(self, data_set, metadata)
         self._create_maps()
         self._generate_labels()
     
@@ -107,7 +106,7 @@ class IV2p(DataSet):
             is_string_present = self.maps.isin([key]).any().any()
             if is_string_present:
                 # Get the position (index) of the row where the string is found
-                positions += self.maps.index[self.maps.isin([key]).any(1)].tolist()
+                positions += self.maps.index[self.maps.isin([key]).any(axis=1)].tolist()
         if len(positions)==0:
             raise KeyError(f'Unable to find corresponding data with source: {sources}. Please check the source label again.')
         else:

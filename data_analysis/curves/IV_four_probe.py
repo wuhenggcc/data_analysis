@@ -15,15 +15,18 @@ class IV4p(DataSet):
     -------------------------------------------------------------
     """
 
-    def __init__(self, data_set, picpath):
-        super().__init__(data_set)
-        self._picpath = picpath
+    def __init__(self, data_set, metadata=None):
+        DataSet.__init__(self, data_set, metadata)
         self._create_maps()
         self._generate_labels()
 
     @property
     def maps(self):
         return self._maps
+
+    @classmethod
+    def init_from_inventory(cls, inventory):
+        pass
 
     def _create_maps(self):
         indexes = []
@@ -100,8 +103,12 @@ class IV4p(DataSet):
         for idx in plt_list.index:
             self.batch_set(plt_list.loc[idx, 'row'],'rescale',plt_list.loc[idx, col], new_scale)
         
-    def plot_source(self, source, measures=None):
-        positions = self._search_label(source)
+    def plot_source(self, sources, measures=None):
+        positions = []
+        sources = check_iter(sources)
+        for source in sources:
+            positions.extend(self._search_label(source))
+        print(positions)
         if positions is None:
             raise KeyError(f'Unable to find corresponding data with source: {source}. Please check the source label again.')
         else:
@@ -235,6 +242,7 @@ class IV4p(DataSet):
         pass
     
     def _search_label(self, label, df=None):
+        print(label)
         if df is None:
             df = self.maps
         if (df.isin([label])).any().any():

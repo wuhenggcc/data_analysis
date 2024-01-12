@@ -1,10 +1,11 @@
 from .curves import (
     MappingData, LPRH, SecondHarmonic, IVSeries,
     Vtime, PeakFinder, PeakPlotter, IV2p, IV4p, RHSeries,
+    PeakSeries
 )
 from .basic import (
     DataSet, RawData, AbDataSeries
 )
 from .initialization import (
-    DataInventory
+    DataInventory, PeakInventory
 )

@@ -1,8 +1,7 @@
 import os
+import matplotlib.pyplot as plt
 
-from pandas import DataFrame
-
-from data_analysis.basic import DataSet, RawData, AbDataSeries
+from data_analysis.basic import RawData, AbDataSeries
 
 class RHSeries(AbDataSeries):
     """
@@ -45,7 +44,11 @@ class RHSeries(AbDataSeries):
         ### check measure indices
         #self._check_idx_voltages()
         ### extract_infos
-        self.sort([self._meta['base'], 'field'])
+        if self.base == 'temperature':
+            self.subtype = 'RHT'
+        elif self.base == 'current':
+            self.subtype = 'RHI'
+        self.sort([self.base, 'field'])
         self.ds['fdir'] = ''
         self.ds.loc[self.ds['field']>0,'fdir']='up'
         self.ds.loc[self.ds['field']<0,'fdir']='down'
@@ -91,16 +94,12 @@ class RHSeries(AbDataSeries):
                     self.ds.loc[idx, f'idx_res_{count}'] = temp.loc[:,'short'].loc[temp.loc[:,'short']=='res_FHX_'+label].index.item()
                 except ValueError:
                     pass
-        sources = self.ds.loc[:,'source'].unique()
-        measures = [self.ds.loc[:,f'measure_{count}'].unique().item() for count in range(1,4)]
-        print("The following sources and measures can be used to plot:\n"+
-              f"sources: {sources}\n"+
-              f"measures: {measures}")
+        self._show_sources_measures()
 
     def plot_all(self, fdir, picname_prefix=None):
         """pic = 'up' or 'down'
         picname = picname_prefix_fdir"""
-        self.create_labels(self.base, infosuffix=RHSeries._base_map[self._meta['base']]['unit'])
+        self.create_labels(self.base, infosuffix=self.meta['units'][self.base])
         if fdir == 'up':
             indices = self.ds.loc[self.ds['fdir']=='up'].index
         elif fdir == 'down':
@@ -115,10 +114,7 @@ class RHSeries(AbDataSeries):
                     rows.append(idx)
                     xcols.append(self.ds.loc[idx,'idx_field'])
                     ycols.append(self.ds.loc[idx, f'idx_res_{count}'])
-        fig, ax = self.shows(rows[0], xcols[0], ycols[0])
-        for idx in range(1, len(rows)):
-            #print(rows[idx],xcols[idx],ycols[idx])
-            self.add_shows(ax, rows[idx], xcols[idx], ycols[idx])
+        fig, ax = self.shows_array(rows, xcols, ycols)
         ax.legend()
         if picname_prefix is not None:
             picname = picname_prefix+'_'+fdir
@@ -126,11 +122,40 @@ class RHSeries(AbDataSeries):
         return fig, ax
 
     def plot_updown(self, picname_prefix):
-        self.create_labels([self.base_idx,self.fdir_idx],infosuffix=[RHSeries._base_map[self._meta['base']]['unit'],''])
+        self.create_labels([self.base, 'fdir'],infosuffix=[self.meta['units'][self.base],''])
         for idx in range(0,self.ds.index.shape[0],2):
-            fig,ax=self.shows([idx,idx+1],self._colx,self._colvs,colors=['orange','green'])
+            colx = self.ds.loc[idx, 'idx_field']
+            coly = self._search_measure(idx)
+            #print(colx, coly)
+            fig,ax=self.shows(idx,colx,coly,colors=['orange'])
+            colx = self.ds.loc[idx+1, 'idx_field']
+            coly = self._search_measure(idx+1)
+            #print(colx, coly)
+            self.add_shows(ax, idx+1,colx,coly,colors=['green'])
             ax.legend(frameon=False)
-            picname= picname_prefix+'_'+str(self.ds.loc[idx, self._meta['base']])+RHSeries._base_map[self._meta['base']]['unit']
+            picname= picname_prefix+'_'+str(self.ds.loc[idx, self.base])+self.meta['units'][self.base]
+            self.save_fig(self._picpath, picname)
+
+    def plot_shxy(self, picname_prefix):
+        self.create_labels([self.base, 'fdir'],infosuffix=[self.meta['units'][self.base],''])
+        for idx in self.ds.index:
+            colx = self.ds.loc[idx, 'idx_field']
+            coly = self._search_measure(idx)
+            fig,ax=self.show(idx,[colx,colx],[coly+3,coly+2],ls='',marker='.')
+            ax.legend(frameon=False)
+            picname='SHxy_'+picname_prefix+'_'+str(self.ds.loc[idx,'label'])
+            self.save_fig(self._picpath, picname)
+
+    def plot_fhsh(self, picname_prefix):
+        self.create_labels([self.base, 'fdir'],infosuffix=[self.meta['units'][self.base],''])
+        for idx in self.ds.index:
+            colx = self.ds.loc[idx, 'idx_field']
+            coly = self._search_measure(idx)
+            fig,ax=self.show(idx,colx,coly)
+            ax2 = self.add_twin(ax, idx,colx,coly+3,ls='',marker='.',color='purple')
+            ax2.legend(loc='lower right')
+            ax.legend(loc='lower left')
+            picname='FHSH_'+picname_prefix+'_'+str(self.ds.loc[idx,'label'])
             self.save_fig(self._picpath, picname)
 
     def _search_measure(self, idx):
@@ -148,7 +173,7 @@ class RHSeries(AbDataSeries):
         if examine:
             self.examine_rn(row)
     
-    def extract_hc(self, examine=True, method='pick'):
+    def extract_hc(self, rn=None, examine=True, method='pick'):
         """
         Can only use this method after extract_rn()\n
         method parameters: 
@@ -157,14 +182,16 @@ class RHSeries(AbDataSeries):
         """
         hcp = []
         hcn = []
+        if rn is None:
+            rn = self.rn/2
         for idx in self.ds.index:
             colf = self.ds.loc[idx, 'idx_field']
             colfh = self._search_measure(idx)
             temp = self.ds.loc[idx, self.data_key].data
             zero_idx = abs(temp.iloc[:, colf]).idxmin()
             #print(idx, zero_idx)
-            idx_hc1 = abs(temp.iloc[:zero_idx, colfh]-self.rn/2).idxmin()
-            idx_hc2 = abs(temp.iloc[zero_idx:, colfh]-self.rn/2).idxmin()
+            idx_hc1 = abs(temp.iloc[:zero_idx, colfh]-rn).idxmin()
+            idx_hc2 = abs(temp.iloc[zero_idx:, colfh]-rn).idxmin()
             if self.ds.loc[idx, 'fdir']=='up':
                 hcp.append(idx_hc2)
                 hcn.append(idx_hc1)
@@ -186,18 +213,18 @@ class RHSeries(AbDataSeries):
                 ax.plot(tempdata.iloc[hcnidx, colf], tempdata.iloc[hcnidx, colfh], ls='', marker='x', ms=5, mec='purple')
             #indices = self.ds.loc[self.ds['fdir']=='down'].index
     
-    def export_hcs(self, subfilepath):
+    def export_hcs(self, subfilepath, hctype='Hc'):
         """
         create folder in the folder of sample ID and export data there.
         """
-        temppath = self._picpath
-        temppath = os.path.join(temppath, os.pardir)
+        temppath = os.getcwd()
         temppath = os.path.join(temppath, 'extracted_Hc')
-        temppath = os.path.join(temppath, f'Hc_{subfilepath}')
+        temppath = os.path.join(temppath, f'{hctype}_{self.subtype}_{subfilepath}')
+        print(temppath)
         for idx in self.data_set.index:
             #filename_infos = self.data_set.loc[idx, 'filename'].split('_')
             #voltage_info = self.data_set.loc[idx, self.data_key].columns.loc[colfh, 'short'].split('_')[-1]
-            filename = '_'.join(['Hc',f'I_{self.source}',f'V_{self.measure}',str(self.ds.loc[idx, self.base])])
+            filename = '_'.join([hctype,f'I{self.source}',f'V{self.measure}',self.base[0]+str(self.ds.loc[idx, self.base])])
             tempdata = self.data_set.loc[idx, self.data_key].data
             temphcs = tempdata.iloc[[self.data_set.loc[idx, 'hcp'], self.data_set.loc[idx, 'hcn']],:]
             temphcs = RawData(temphcs)
@@ -214,3 +241,59 @@ class RHSeries(AbDataSeries):
     
     def show_guide(self):
         print("*data from DataInventory:\n -self.init_from_inventory()")
+
+    def auto_plot(self, SH=False, picpath=None):
+        self.init_from_inventory()
+        temppicpath=os.getcwd()
+        temppicpath = os.path.join(temppicpath, 'RH_pics')
+        for measure in self.measures:
+            if measure == '':
+                continue
+            self.measure = measure
+            if picpath is None:
+                if self.base == 'temperature':
+                    temp = f'RHT_I{self.source}_V{self.measure}'
+                elif self.base == 'current':
+                    temp = f'RHI_I{self.source}_V{self.measure}'
+                self.picpath = os.path.join(temppicpath, temp)
+            extra_info = self._get_extra_info()
+            if self.base == 'temperature':
+                self.auto_scale_info(self.base, '')
+            self.plot_all('up', 'RHall_'+temp+f'{extra_info}')
+            self.plot_all('down', 'RHall_'+temp+f'{extra_info}')
+            self.plot_updown('RHupdown_'+temp+f'{extra_info}')
+            if self.SH:
+                self.plot_fhsh(temp+f'{extra_info}')
+                self.plot_shxy(temp+f'{extra_info}')
+
+    def auto_hcs(self, rn_row=None, rn_field=None):
+        self.init_from_inventory()
+        for measure in self.measures:
+            if measure == '':
+                continue
+            self.measure = measure
+            if rn_row is None:
+                rn_row = len(self.ds.index)-1
+            if rn_field is None:
+                rn_field = 1
+            self.extract_rn(rn_row, rn_field)
+            self.examine_rn(0)
+            self.extract_hc()
+            extra_info = self._get_extra_info()
+            subpath = f'I{self.source}_V{self.measure}'+f'{extra_info}'
+            self.export_hcs(subpath)
+
+    def _get_extra_info(self):
+        if self.base == 'temperature':
+            extra_info = self.ds.loc[:,'current'].unique()
+            if len(extra_info)==1:
+                result = '_'+str(extra_info[0])+'A'
+            else:
+                result=''
+        elif self.base == 'current':
+            extra_info = self.ds.loc[:,'temperature'].unique()
+            if len(extra_info)==1:
+                result = '_'+str(extra_info[0])+'K'
+            else:
+                result=''
+        return result
