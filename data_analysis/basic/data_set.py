@@ -7,6 +7,7 @@ import matplotlib.pyplot as plt
 from .raw_data import RawData
 from data_analysis.general import (axes_default, check_iter, make_colors)
 from data_analysis.quantity import PhysNum, PhysVar, PhysUnit, Scale
+from data_analysis.initialization import DataInventory
 
 class DataSet():
     def __init__(self, data_set, metadata=None) -> None:
@@ -35,24 +36,26 @@ class DataSet():
         return cls(data_set)
     
     @classmethod
-    def from_inventory(cls, data_inventory: pd.DataFrame):
+    def from_inventory(cls, data_inventory):
         #print("from_inventory")
         #columns = ['filename', 'temperature', 'current', 'field']
         #data_set = data_inventory.loc[:,columns]
-        if 'data' not in data_inventory.inventory.columns:
-            temp = ['' for idx in data_inventory.inventory.index]
-            data_inventory.inventory.insert(len(data_inventory.inventory.columns), 'data', temp)
-        for idx in data_inventory.inventory.index:
-            data_inventory.inventory.loc[idx, 'data'] = RawData.from_file(data_inventory.inventory.loc[idx, 'filedir'], data_inventory.inventory.loc[idx, 'filename']+'.dat')
-            for key in data_inventory.inventory.columns:
+        if isinstance(data_inventory, DataInventory):
+            data_inventory = data_inventory.inventory
+        if 'data' not in data_inventory.columns:
+            temp = ['' for idx in data_inventory.index]
+            data_inventory.insert(len(data_inventory.columns), 'data', temp)
+        for idx in data_inventory.index:
+            data_inventory.loc[idx, 'data'] = RawData.from_file(data_inventory.loc[idx, 'filedir'], data_inventory.loc[idx, 'filename']+'.dat')
+            for key in data_inventory.columns:
                 if 'idx' in key:
                     try:
-                        data_inventory.inventory.loc[idx, key] = int(data_inventory.inventory.loc[idx, key])
+                        data_inventory.loc[idx, key] = int(data_inventory.loc[idx, key])
                     except ValueError:
                         pass
                 if key in ['temperature', 'field', 'current']:
                     try:
-                        data_inventory.inventory.loc[idx, key] = PhysNum.from_str(data_inventory.inventory.loc[idx, key])
+                        data_inventory.loc[idx, key] = PhysNum.from_str(data_inventory.loc[idx, key])
                     except ValueError:
                         pass
         meta = {}
@@ -62,7 +65,7 @@ class DataSet():
         meta['units']['current'] = 'A'
         meta['colors'] = {}
         meta['datakey']='data'
-        return cls(data_inventory.inventory.reset_index(drop=True), meta)
+        return cls(data_inventory.reset_index(drop=True), meta)
 
     @property
     def ds(self):

@@ -7,7 +7,7 @@ import matplotlib.pyplot as plt
 from matplotlib import cm
 
 from data_analysis.general import (axes_default, check_iter, linear_fit)
-from data_analysis.basic import RawData, DataSet
+from data_analysis.basic import RawData
 from data_analysis.quantity import PhysNum, PhysVar, PhysUnit, Scale
 
 

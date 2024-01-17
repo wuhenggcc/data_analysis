@@ -284,5 +284,5 @@ class DataInventory():
         return DataInventory(tempinventory)
 
     def drop(self, rows):
-        rows = check_iter(rows)        
-        self.inventory = self.inventory.drop(rows)
+        rows = check_iter(rows)
+        return DataInventory(self.inventory.drop(rows))

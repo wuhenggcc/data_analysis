@@ -146,7 +146,6 @@ class PeakSeries(DataSet):
         peaks['efficiency (a.u.)'] = (peaks.iloc[:,1]-peaks.iloc[:,3])/(peaks.iloc[:,1]+peaks.iloc[:,3])*100   
         peaks = RawData(peaks)
         #peaks.auto_scale([0,1,2,3])
-        critical_positive = PeakSeries._label_map['ylabel'][self.type+'_p']
         #peaks.set_label(1,f"${critical_positive}$")
         peaks.set_label(1,f"${PeakSeries._label_map['ylabel'][self.type+'_p']}$")
         peaks.set_label(2,f"${PeakSeries._label_map['ylabel'][self.type+'_n']}$")
@@ -213,7 +212,7 @@ class PeakSeries(DataSet):
         self.set_colors(len(rows))
         self.fig, ax =self.shows(rows, 0, 1, ls='', markers=PeakSeries._markers, **kwargs)
         self.show_legend(ax, handlelength=0.2)
-        self.set_axis_labels(ax,0,0,1,ylabel=f"{PeakSeries._label_map['ylabel'][self.type+'_p']}")
+        self.set_axis_labels(ax,rows[-1],0,1,ylabel=f"{PeakSeries._label_map['ylabel'][self.type+'_p']}")
         return self.fig, ax
 
     def plot_icn(self, rows):
@@ -224,7 +223,7 @@ class PeakSeries(DataSet):
         self.set_colors(len(rows))
         self.fig, ax =self.shows(rows, 0, 2, ls='', markers=PeakSeries._markers)
         self.show_legend(ax, handlelength=0.2)
-        self.set_axis_labels(ax,0,0,2,ylabel=f"{PeakSeries._label_map['ylabel'][self.type+'_n']}")
+        self.set_axis_labels(ax,rows[-1],0,2,ylabel=f"{PeakSeries._label_map['ylabel'][self.type+'_n']}")
         return self.fig, ax
 
     def plot_effs(self, rows, **kwargs):
@@ -235,7 +234,7 @@ class PeakSeries(DataSet):
         self.set_colors(len(rows))
         self.fig, ax =self.shows(rows, 0, 4, 'iv', ls='', markers=PeakSeries._markers, **kwargs)
         self.show_legend(ax, handlelength=0.2)
-        self.set_axis_labels(ax,0,0,4, ylabel='\mathrm{efficiency}',yunit='\%')
+        self.set_axis_labels(ax,rows[-1],0,4, ylabel='\mathrm{efficiency}',yunit='\%')
         return self.fig, ax
     
     def aligned_rescale(self, rows, cols):
