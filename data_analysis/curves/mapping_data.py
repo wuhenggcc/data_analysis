@@ -26,9 +26,6 @@ class MappingData(AbDataSeries):
         self._cmax = 10
         self._cmin = 0
     
-    def from_series(self):
-        pass
-
     def init_from_inventory(self):
         self.sort(self.base)
         self.create_mapping_data()
@@ -121,6 +118,38 @@ class MappingData(AbDataSeries):
                 coldv = self.ds.loc[idx, f'idx_diff_{count}']
                 break
         return (count, colv, coldv)
+
+    def mapping_alignedy(self, picname=None, **kwargs):
+        """
+        This method is to plot mapping only for IV mapping.
+        """
+        #cmax = kwargs.get('cmax')
+        #cmap = kwargs.get('cmap')
+        new_x = [x.rvalue for x in self.data_set.loc[:,self.base]]
+        new_x = self._create_corners(new_x)
+        colc = self.data_set.loc[0, 'idx_source']
+        new_y = self._create_corners(self.data_set.loc[0, self.data_key].data.iloc[:,colc].to_numpy())
+        coldv = self._search_measure(0)[2]
+        new_z = np.asarray([self.data_set.loc[idx, self.data_key].data.iloc[:,coldv] for idx in self.data_set.index])
+        print(new_x.size, new_y.size, new_z.size)
+        self.fig, ax = plt.subplots()
+        lc = ax.pcolormesh(new_x, new_y, new_z.T, cmap=self._clmap)
+        lc.set_clim(self._cmin, self._cmax)
+        axcb = self.fig.colorbar(lc, ax=ax)
+        cbunit = self.data_set.loc[0, self.data_key].columns.loc[coldv, 'unit'].latex
+        axcb.set_label('$\mathrm{d}V/\mathrm{d}I\ \mathrm{(%s)}$' % cbunit, fontsize = 13)
+        xphys = PhysUnit.from_str(self._meta['units'][self.base])
+        xvar = xphys.abvar
+        yvar = self.data_set.loc[0, self.data_key].columns.loc[colc, 'unit'].abvar
+        xunit = xphys.latex
+        yunit = self.data_set.loc[0, self.data_key].columns.loc[colc, 'unit'].latex
+        ax.set_xlabel("$%s\ \mathrm{(%s)}$" % (xvar, xunit), fontsize=15)
+        ax.set_ylabel("$%s\ \mathrm{(%s)}$" % (yvar, yunit), fontsize=15)
+        axes_default(ax)
+        if picname is None:
+            return self.fig, ax, axcb
+        else:
+            self.save_fig(self.picpath, picname)
 
     def mapping(self, picname=None, **kwargs):
         """
@@ -278,7 +307,6 @@ class MappingData(AbDataSeries):
             else:
                 coly = self.ds.loc[idx, key]
             self.batch_set(idx, 'rescale', coly, new_scale)
-
 
     ### For using all the methods in PeakFInder class
     def init_peak_finder(self, dvdi=False):

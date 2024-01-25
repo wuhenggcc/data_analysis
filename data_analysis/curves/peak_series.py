@@ -134,7 +134,7 @@ class PeakSeries(DataSet):
                         nyy.append(current)
                 """
             else:
-                print(str(count)+': '+str(idx)+' has unexpected critical points!')
+                print(str(count)+': '+str(tempdata.ds.loc[idx, tempdata.base])+' has unexpected critical points!')
         peaks[f'positive ({current_unit})'] = pyy
         peaks[f'negative ({current_unit})'] = nyy
         #print(peaks)
@@ -255,3 +255,13 @@ class PeakSeries(DataSet):
             for col in cols:
                 #print(row, col)
                 self.batch_set(row, 'rescale', col, new_scale)
+    
+    def auto_plot(self):
+        for idx in self.ds.index:
+            subtype = self.ds.loc[idx, 'subtype']
+            picpath = f"{subtype}_peak_pics"
+            self.batch_set(idx, 'auto_scale', [0,1,2])
+            self.plot_cxy(idx)
+            self.save_fig(picpath, 'Ic_'+'_'.join(self.ds.loc[idx,'filename'].split('_')[2:]))
+            self.plot_eff(idx)
+            self.save_fig(picpath, 'Eff_'+'_'.join(self.ds.loc[idx,'filename'].split('_')[2:]))

@@ -15,10 +15,7 @@ class DataSet():
         self.data_set = data_set
         self.set_colors(len(self.data_set.index))
         if metadata is None:
-            self._meta = {}
-            self._meta['units'] = {}
-            self._meta['colors'] = {}
-            self._meta['datakey']='data'
+            self._meta = self._init_meta()
         else:
             self._meta = metadata
     
@@ -58,6 +55,11 @@ class DataSet():
                         data_inventory.loc[idx, key] = PhysNum.from_str(data_inventory.loc[idx, key])
                     except ValueError:
                         pass
+        meta = DataSet._init_meta()
+        return cls(data_inventory.reset_index(drop=True), meta)
+    
+    @classmethod
+    def _init_meta(self):
         meta = {}
         meta['units'] = {}
         meta['units']['temperature'] = 'K'
@@ -65,7 +67,7 @@ class DataSet():
         meta['units']['current'] = 'A'
         meta['colors'] = {}
         meta['datakey']='data'
-        return cls(data_inventory.reset_index(drop=True), meta)
+        return meta
 
     @property
     def ds(self):

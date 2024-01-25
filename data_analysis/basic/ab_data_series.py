@@ -41,6 +41,10 @@ class AbDataSeries(DataSet, ABC):
         temp = DataSet.from_inventory(data_inventory)
         return cls(temp.data_set, base, temp.meta)
 
+    @classmethod
+    def from_dataset(cls, data_set, base):
+        return cls(data_set.ds, base, data_set.meta)
+
     @property
     def picpath(self):
         return self._picpath

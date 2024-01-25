@@ -10,6 +10,7 @@ class DataInventory():
     _dtype = {
         'filedir': str,
         'filename': str,
+        'order': str,
         'type': str,
         'subtype': str,
         'temperature': str,
@@ -36,6 +37,7 @@ class DataInventory():
         inventory = {}
         inventory['filedir'] = []
         inventory['filename'] = []
+        inventory['order'] = []
         inventory['type'] = []
         inventory['subtype'] = []
         inventory['temperature'] = []
@@ -53,7 +55,6 @@ class DataInventory():
         inventory['idx_measure_3'] = []
         inventory['idx_time'] = []
         return inventory
-
 
     @classmethod
     def init_from_filedir(cls, filedir=None):
@@ -95,6 +96,7 @@ class DataInventory():
             else:
                 print(f"{idx}: Can't read curve type from its filename "+
                       "{self.inventory.loc[idx, 'filename']}. Plase enter it manually.")
+            self.inventory.loc[idx, 'order'] = infos[1]
             self.inventory.loc[idx, 'subtype'] = infos[2]
             self._read_source_measure(idx)
             self._get_temperature(idx, infos)

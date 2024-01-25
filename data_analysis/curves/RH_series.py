@@ -94,7 +94,6 @@ class RHSeries(AbDataSeries):
                     self.ds.loc[idx, f'idx_res_{count}'] = temp.loc[:,'short'].loc[temp.loc[:,'short']=='res_FHX_'+label].index.item()
                 except ValueError:
                     pass
-        self._show_sources_measures()
 
     def plot_all(self, fdir, picname_prefix=None):
         """pic = 'up' or 'down'
@@ -244,6 +243,7 @@ class RHSeries(AbDataSeries):
 
     def auto_plot(self, SH=False, picpath=None):
         self.init_from_inventory()
+        self._show_sources_measures()
         temppicpath=os.getcwd()
         temppicpath = os.path.join(temppicpath, 'RH_pics')
         for measure in self.measures:
