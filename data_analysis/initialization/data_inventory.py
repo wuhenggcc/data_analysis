@@ -67,7 +67,7 @@ class DataInventory():
                 if file.endswith('.dat'):
                     for key in inventory.keys():
                         if key == 'filedir':
-                            inventory[key].append(root)
+                            inventory[key].append(os.path.relpath(root))
                         elif key == 'filename':
                             inventory[key].append(file[:-4])
                         else:
@@ -102,7 +102,7 @@ class DataInventory():
             self._get_temperature(idx, infos)
             self._get_field(idx, infos)
             self._get_current(idx, infos)
-        
+
     def _read_source_measure(self, idx):
         fn_infos = self.inventory.loc[idx, 'filename'].split('_')
         title_infos = self._read_title(idx)

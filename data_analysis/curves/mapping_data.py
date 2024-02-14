@@ -107,7 +107,7 @@ class MappingData(AbDataSeries):
     
     def init_mapping(self):
         self.auto_scale_info(self.base)
-        self.aligned_rescale('idx_source')
+        self.aligned_rescale(keys='idx_source')
         self.aligned_rescale()
         self.get_climit()
 
@@ -260,22 +260,30 @@ class MappingData(AbDataSeries):
         tempmpd = MappingData(tempmpd.data_set)
         return tempmpd
     
-    """
-    def plot_each(self, picpath, picname_prefix, col_voltage, rescale=None):
-        col_voltage = check_iter(col_voltage)
-        curs = [colc for idx in col_voltage]
-        # not good enough
-        self.batch_set('gen_label', col_voltage, prefix='V')
-        if rescale is None:
-            self.batch_set('auto_scale', col_voltage)
+    def plot_each(self, picpath, suffix=None):
+        self.init_from_inventory()
+        extra_info=self._get_extra_info()
+        if suffix is None:
+            suffix = ''
         else:
-            self.batch_set('rescale', col_voltage, rescale)
+            suffix = '_'+suffix
         for idx in self.data_set.index:
-            fig,ax=self.show(idx, curs, col_voltage, 'iv')
+            colvs = []
+            counts = []
+            for measure in self.measures:
+                self.measure = measure
+                count, colv, _ = self._search_measure(idx)
+                counts.append(count)
+                colvs.append(colv)
+            colcs = [self.data_set.loc[idx, 'idx_source'] for colv in colvs]
+            self.aligned_rescale(idx, [f'idx_measure_{count}' for count in counts])
+            self.batch_set(idx, 'gen_label', colvs, prefix='V')
+            self.batch_set(idx, 'auto_scale', self.data_set.loc[idx, 'idx_source'])
+            fig,ax=self.show(idx, colcs, colvs, 'iv')
             ax.legend(frameon=False)
-            picname=str(idx)+'_'+picname_prefix+'_'+str(self.ds.iloc[idx,self.base_idx])+self._meta['units'][self._meta['base']]
+            picname=str(idx)+'_'+str(f"I{self.source}{extra_info}_{self.data_set.loc[idx,'field']}{suffix}")
+            #print(picname)
             self.save_fig(picpath, picname)
-    """
     
     def export_data(self, filepath, filename=None):
         if not os.path.exists(filepath):
@@ -287,26 +295,30 @@ class MappingData(AbDataSeries):
     def show_guide(self):
         print("*data from DataInventory:\n -self.init_from_inventory()")
     
-    def aligned_rescale(self, key=None):
+    def aligned_rescale(self, rows=None, keys=None):
         tempmax = []
-        for idx in self.ds.index:
-            if key is None:
-                coly = self._search_measure(idx)[2]
+        if rows is None:
+            rows = self.ds.index
+        else:
+            rows = check_iter(rows)
+        for idx in rows:
+            if keys is None:
+                colys = [self._search_measure(idx)[2]]
             else:
-                coly = self.ds.loc[idx, key]
+                colys = []
+                keys = check_iter(keys)
+                for key in keys:
+                    colys.append(self.ds.loc[idx, key])
             #print(idx, count, coly)
-            tempvalue = self.ds.loc[idx, self.data_key].data.iloc[:,coly].abs().max()
-            tempunit = self.ds.loc[idx, self.data_key].columns.loc[coly,'unit']
-            tempmax.append(PhysNum(tempvalue, tempunit.scale))
+            for coly in colys:
+                tempvalue = self.ds.loc[idx, self.data_key].data.iloc[:,coly].abs().max()
+                tempunit = self.ds.loc[idx, self.data_key].columns.loc[coly,'unit']
+                tempmax.append(PhysNum(tempvalue, tempunit.scale))
         temp = max(tempmax)
         temp.auto_scale()
         new_scale = str(temp.scale)
-        for idx in self.ds.index:
-            if key is None:
-                coly = self._search_measure(idx)[2]
-            else:
-                coly = self.ds.loc[idx, key]
-            self.batch_set(idx, 'rescale', coly, new_scale)
+        for idx in rows:
+            self.batch_set(idx, 'rescale', colys, new_scale)
 
     ### For using all the methods in PeakFInder class
     def init_peak_finder(self, dvdi=False):
@@ -363,3 +375,5 @@ class MappingData(AbDataSeries):
             else:
                 result=''
         return result
+    
+    

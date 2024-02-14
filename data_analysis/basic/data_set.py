@@ -480,3 +480,26 @@ class DataSet():
 
     def __repr__(self) -> str:
         return "DataSet instance"
+    
+    def _search_labels(self, labels, keys=None, rows=None):
+        if keys is None:
+            if rows is None:
+                df = self.data_set
+            else:
+                rows = check_iter(rows)
+                df = self.data_set.loc[rows,:]
+        else:
+            keys = check_iter(keys)
+            if rows is None:
+                df = self.data_set.loc[:,keys]
+            else:
+                rows = check_iter(rows)
+                df = self.data_set.loc[rows,keys]
+        labels = check_iter(labels)
+        results = []
+        for label in labels:
+            if (df.isin([label])).any().any():
+                row_indices,_ = np.where(df.isin([label]))
+                row_indices = df.index[row_indices]
+                results += list(row_indices)
+        return results

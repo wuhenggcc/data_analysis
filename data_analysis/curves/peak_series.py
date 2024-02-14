@@ -184,7 +184,7 @@ class PeakSeries(DataSet):
             ignore = self.ignores
         else:
             ignore = None
-        self.batch_set(row, 'auto_scale', [0,4])
+        self.batch_set(row, 'auto_scale', 0)
         peaks = self.data_set.loc[row, 'peak']
         self.fig,ax=peaks.show(0,4,'iv',ls='',marker='.',ignore=ignore)
         peaks.set_axis_labels(ax,0,4, ylabel='\mathrm{efficiency}',yunit='\%')
@@ -203,40 +203,53 @@ class PeakSeries(DataSet):
             targetname = os.path.join(filepath, filename+fig_type_list[i])
             self.fig.savefig(targetname, bbox_inches='tight', transparent=True, dpi=700)
     
-    def plot_icp(self, rows, labels=True, **kwargs):
-        rows = check_iter(rows)
+    def plot_icp(self, datatype, leads, labels=True, **kwargs):
+        """
+        datatype can be 's', 'm' and 'sm' stand for 'source', 'measure' and 'source measure', respectively.
+        source and measure are 2-char strings, can be '14', '23'...
+        source measue is 4-char strings, can be '1423', '1c67'...
+        """
+        rows = self._rows_from_leads(datatype, leads)
         if labels:
             self.create_labels(['source', 'measure'],self.ds.index,infoprefix=['I','V'])
-        self.aligned_rescale(rows, 0)
-        self.aligned_rescale(rows, 1)
-        self.set_colors(len(rows))
-        self.fig, ax =self.shows(rows, 0, 1, ls='', markers=PeakSeries._markers, **kwargs)
-        self.show_legend(ax, handlelength=0.2)
+        self.fig, ax = self._uni_plot(rows, 1, **kwargs)
         self.set_axis_labels(ax,rows[-1],0,1,ylabel=f"{PeakSeries._label_map['ylabel'][self.type+'_p']}")
         return self.fig, ax
 
-    def plot_icn(self, rows):
-        rows = check_iter(rows)
-        self.create_labels(['source', 'measure'],self.ds.index,infoprefix=['I','V'])
-        self.aligned_rescale(rows, 0)
-        self.aligned_rescale(rows, 2)
-        self.set_colors(len(rows))
-        self.fig, ax =self.shows(rows, 0, 2, ls='', markers=PeakSeries._markers)
-        self.show_legend(ax, handlelength=0.2)
+    def plot_icn(self, datatype, leads, labels=True, **kwargs):
+        """
+        datatype can be 's', 'm' and 'sm' stand for 'source', 'measure' and 'source measure', respectively.
+        source and measure are 2-char strings, can be '14', '23'...
+        source measue is 4-char strings, can be '1423', '1c67'...
+        """
+        rows = self._rows_from_leads(datatype, leads)
+        if labels:
+            self.create_labels(['source', 'measure'],self.ds.index,infoprefix=['I','V'])
+        self.fig, ax = self._uni_plot(rows, 2, **kwargs)
         self.set_axis_labels(ax,rows[-1],0,2,ylabel=f"{PeakSeries._label_map['ylabel'][self.type+'_n']}")
         return self.fig, ax
 
-    def plot_effs(self, rows, **kwargs):
-        rows = check_iter(rows)
-        self.create_labels(['source', 'measure'],self.ds.index,infoprefix=['I','V'])
-        self.aligned_rescale(rows, 0)
-        self.aligned_rescale(rows, 3)
-        self.set_colors(len(rows))
-        self.fig, ax =self.shows(rows, 0, 4, 'iv', ls='', markers=PeakSeries._markers, **kwargs)
-        self.show_legend(ax, handlelength=0.2)
+    def plot_effs(self, datatype, leads, labels=True, **kwargs):
+        """
+        datatype can be 's', 'm' and 'sm' stand for 'source', 'measure' and 'source measure', respectively.
+        source and measure are 2-char strings, can be '14', '23'...
+        source measue is 4-char strings, can be '1423', '1c67'...
+        """
+        rows = self._rows_from_leads(datatype, leads)
+        if labels:
+            self.create_labels(['source', 'measure'],self.ds.index,infoprefix=['I','V'])
+        self.fig, ax = self._uni_plot(rows, 4, **kwargs)
         self.set_axis_labels(ax,rows[-1],0,4, ylabel='\mathrm{efficiency}',yunit='\%')
         return self.fig, ax
     
+    def _uni_plot(self, rows, col, **kwargs):
+        self.aligned_rescale(rows, 0)
+        self.aligned_rescale(rows, col)
+        self.set_colors(len(rows))
+        self.fig, ax =self.shows(rows, 0, col, ls='', markers=PeakSeries._markers, **kwargs)
+        self.show_legend(ax, handlelength=0.2)
+        return self.fig, ax
+
     def aligned_rescale(self, rows, cols):
         rows = check_iter(rows)
         cols = check_iter(cols)
@@ -265,3 +278,32 @@ class PeakSeries(DataSet):
             self.save_fig(picpath, 'Ic_'+'_'.join(self.ds.loc[idx,'filename'].split('_')[2:]))
             self.plot_eff(idx)
             self.save_fig(picpath, 'Eff_'+'_'.join(self.ds.loc[idx,'filename'].split('_')[2:]))
+    
+    def _search_sources(self, sources):
+        return self._search_labels(sources, keys=['source'])
+
+    def _search_measures(self, measures):
+        return self._search_labels(measures, keys=['measure'])
+
+    def _search_source_measure(self, srcmsrs):
+        """
+        srcmsrs stands for 'sources and measures', taking the form as
+        '1423', meaning source is 14 and measure is 23.
+        """
+        results=[]
+        srcmsrs = check_iter(srcmsrs)
+        for srcmsr in srcmsrs:
+            roughresults = self._search_labels(srcmsr[:2], keys='source')
+            results += self._search_labels(srcmsr[2:], keys='measure', rows=roughresults)
+        return results
+
+    def _rows_from_leads(self, datatype, leads):
+        if datatype == 's':
+            rows = self._search_sources(leads)
+        elif datatype == 'm':
+            rows = self._search_measures(leads)
+        elif datatype == 'sm':
+            rows = self._search_source_measure(leads)
+        else:
+            raise ValueError(r"datatype can only be 's', 'm' or 'sm', stand for 'source', 'measure', and 'source measure', respectively.")
+        return rows
