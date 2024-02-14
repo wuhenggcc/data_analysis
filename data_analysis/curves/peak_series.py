@@ -8,13 +8,6 @@ from data_analysis.general import (axes_default, check_iter)
 from data_analysis.quantity import PhysNum
 
 class PeakSeries(DataSet):
-    """
-    1. set_columns()
-    2. extract_infos()
-    3. auto_miscs()
-    4. plot_all()
-    5. plot_individuals()
-    """
     _base_map = {
         'current':{
             'other': 'temperature',
@@ -57,7 +50,7 @@ class PeakSeries(DataSet):
         except ValueError:
             pass
         for idx in self.data_set.index:
-            self.get_peaks(idx)
+            self.get_two_peaks(idx)
         self.data_set = self.data_set.drop('data_set', axis=1)
         self.data_key = 'peak'
         self.data_set=self.data_set.rename(columns={'filedir':'filename'})
@@ -143,7 +136,7 @@ class PeakSeries(DataSet):
             print(str(count)+': '+'Error! Wrong reading data!!')
         peaks[f'abs_negative ({current_unit})'] = -peaks[f'negative ({current_unit})']
         ### efficiency means (Ic+ - |Ic-|)/(Ic+ + |Ic-|)
-        peaks['efficiency (a.u.)'] = (peaks.iloc[:,1]-peaks.iloc[:,3])/(peaks.iloc[:,1]+peaks.iloc[:,3])*100   
+        peaks['efficiency (a.u.)'] = (peaks.iloc[:,1]-peaks.iloc[:,3])/(peaks.iloc[:,1]+peaks.iloc[:,3])*100
         peaks = RawData(peaks)
         #peaks.auto_scale([0,1,2,3])
         #peaks.set_label(1,f"${critical_positive}$")
@@ -205,9 +198,10 @@ class PeakSeries(DataSet):
     
     def plot_icp(self, datatype, leads, labels=True, **kwargs):
         """
-        datatype can be 's', 'm' and 'sm' stand for 'source', 'measure' and 'source measure', respectively.
-        source and measure are 2-char strings, can be '14', '23'...
-        source measue is 4-char strings, can be '1423', '1c67'...
+        datatype can be 's', 'm', 'sm', 'r' stand for 'source', 'measure', 'source measure' and 'rows', respectively.
+        - 'source' and 'measure': leads are 2-char strings, can be '14', '23'...
+        - 'source measue': leads are 4-char strings, can be '1423', '1c67'...
+        - 'rows': leads are rows.
         """
         rows = self._rows_from_leads(datatype, leads)
         if labels:
@@ -218,9 +212,10 @@ class PeakSeries(DataSet):
 
     def plot_icn(self, datatype, leads, labels=True, **kwargs):
         """
-        datatype can be 's', 'm' and 'sm' stand for 'source', 'measure' and 'source measure', respectively.
-        source and measure are 2-char strings, can be '14', '23'...
-        source measue is 4-char strings, can be '1423', '1c67'...
+        datatype can be 's', 'm', 'sm', 'r' stand for 'source', 'measure', 'source measure' and 'rows', respectively.
+        - 'source' and 'measure': leads are 2-char strings, can be '14', '23'...
+        - 'source measue': leads are 4-char strings, can be '1423', '1c67'...
+        - 'rows': leads are rows.
         """
         rows = self._rows_from_leads(datatype, leads)
         if labels:
@@ -231,9 +226,10 @@ class PeakSeries(DataSet):
 
     def plot_effs(self, datatype, leads, labels=True, **kwargs):
         """
-        datatype can be 's', 'm' and 'sm' stand for 'source', 'measure' and 'source measure', respectively.
-        source and measure are 2-char strings, can be '14', '23'...
-        source measue is 4-char strings, can be '1423', '1c67'...
+        datatype can be 's', 'm', 'sm', 'r' stand for 'source', 'measure', 'source measure' and 'rows', respectively.
+        - 'source' and 'measure': leads are 2-char strings, can be '14', '23'...
+        - 'source measue': leads are 4-char strings, can be '1423', '1c67'...
+        - 'rows': leads are rows.
         """
         rows = self._rows_from_leads(datatype, leads)
         if labels:
@@ -304,6 +300,79 @@ class PeakSeries(DataSet):
             rows = self._search_measures(leads)
         elif datatype == 'sm':
             rows = self._search_source_measure(leads)
+        elif datatype == 'r':
+            rows = check_iter(leads)
         else:
-            raise ValueError(r"datatype can only be 's', 'm' or 'sm', stand for 'source', 'measure', and 'source measure', respectively.")
+            raise ValueError(r"datatype can only be 's', 'm', 'sm' or 'r', stand for 'source', 'measure', 'source measure' and 'rows', respectively.")
         return rows
+    
+    def get_two_peaks(self, count):
+        peaks = {}
+        data_set_type = self.data_set.loc[count, 'subtype']
+        tempdata = self.data_set.loc[count, 'data_set']
+        if data_set_type == 'IVH':
+            peak_key = ['set_', 'curr']
+            tempdata.base = 'field'
+        elif data_set_type == 'IVT':
+            peak_key = ['set_', 'curr']
+            tempdata.base = 'temperature'
+        elif data_set_type == 'RHT':
+            peak_key = 'field'
+            tempdata.base = 'temperature'
+        elif data_set_type == 'RHI':
+            peak_key = 'field'
+            tempdata.base = 'current'
+        match tempdata.base:
+            case 'temperature': 
+                tempdata.get_info(tempdata.base,-1,start=1)
+            case 'field':
+                tempdata.get_info(tempdata.base,-1,start=1)
+            case 'current':
+                tempdata.get_info(tempdata.base,-1,start=1)
+        tempdata.sort(tempdata.base)
+        tempbase = tempdata.base
+        tempunit = tempdata._meta['units'][tempdata.base]
+        peaks[f"{tempbase} ({tempunit})"] = [item.rvalue for item in tempdata.ds.loc[:,tempdata.base]]
+        pyy = []
+        nyy = []
+        for idx in tempdata.ds.index:
+            coly = self._get_column_index(tempdata.ds.loc[idx, 'data'].columns['short'], peak_key)
+            peakdata = tempdata.ds.loc[idx, tempdata.data_key].data
+            current_unit = str(tempdata.ds.loc[idx,tempdata.data_key].columns.loc[coly, 'unit'])
+            #print(len(peakdata.index))
+            if peakdata.empty:
+                pyy.append(0)
+                nyy.append(0)
+            elif len(peakdata.index) == 2:
+                if peakdata.iloc[0,coly] > peakdata.iloc[1,coly]:
+                    pyy.append(peakdata.iloc[0,coly])
+                    nyy.append(peakdata.iloc[1,coly])
+                else:
+                    pyy.append(peakdata.iloc[1,coly])
+                    nyy.append(peakdata.iloc[0,coly])
+            else:
+                ppeakdata = peakdata.loc[peakdata.iloc[:,coly]>0]
+                npeakdata = peakdata.loc[peakdata.iloc[:,coly]<0]
+                pmaxidx = ppeakdata.loc[:,'prominences (a.u.)'].abs().idxmax()
+                nmaxidx = npeakdata.loc[:,'prominences (a.u.)'].abs().idxmax()
+                pyy.append(peakdata.iloc[pmaxidx,coly])
+                nyy.append(peakdata.iloc[nmaxidx,coly])
+                #print(ppeakdata)
+                #print(tempdata.ds.loc[idx, tempdata.base], pmaxpeakdata)
+                #print(str(count)+': '+str(tempdata.ds.loc[idx, tempdata.base])+' has unexpected critical points!')
+        peaks[f'positive ({current_unit})'] = pyy
+        peaks[f'negative ({current_unit})'] = nyy
+        #print(peaks)
+        peaks = pd.DataFrame.from_dict(peaks, orient='index').T
+        if peaks.isnull().values.any():
+            print(str(count)+': '+'Error! Wrong reading data!!')
+        peaks[f'abs_negative ({current_unit})'] = -peaks[f'negative ({current_unit})']
+        ### efficiency means (Ic+ - |Ic-|)/(Ic+ + |Ic-|)
+        peaks['efficiency (a.u.)'] = (peaks.iloc[:,1]-peaks.iloc[:,3])/(peaks.iloc[:,1]+peaks.iloc[:,3])*100
+        peaks = RawData(peaks)
+        #peaks.auto_scale([0,1,2,3])
+        #peaks.set_label(1,f"${critical_positive}$")
+        peaks.set_label(1,f"${PeakSeries._label_map['ylabel'][self.type+'_p']}$")
+        peaks.set_label(2,f"${PeakSeries._label_map['ylabel'][self.type+'_n']}$")
+        peaks.set_label(3,f"$|{PeakSeries._label_map['ylabel'][self.type+'_n']}|$")
+        self.data_set.loc[count, 'peak'] = peaks

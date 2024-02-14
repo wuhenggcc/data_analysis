@@ -322,7 +322,7 @@ class MappingData(AbDataSeries):
 
     ### For using all the methods in PeakFInder class
     def init_peak_finder(self, dvdi=False):
-        self.peak_finder = PeakFinder(self, dvdi)
+        self.peak_finder = PeakFinder(self, self.measure, dvdi)
     
     def auto_plot(self, picpath=None, suffix=None):
         self.init_from_inventory()

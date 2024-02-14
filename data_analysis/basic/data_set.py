@@ -503,3 +503,4 @@ class DataSet():
                 row_indices = df.index[row_indices]
                 results += list(row_indices)
         return results
+    
