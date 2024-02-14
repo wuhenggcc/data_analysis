@@ -7,6 +7,28 @@ from data_analysis.quantity import PhysNum
 from data_analysis.general import check_iter
 
 class DataInventory():
+    _dtype = {
+        'filedir': str,
+        'filename': str,
+        'order': str,
+        'type': str,
+        'subtype': str,
+        'temperature': str,
+        'current': str,
+        'field': str,
+        'source': str,
+        'measure_1': str,
+        'measure_2': str,
+        'measure_3': str,
+        'idx_temperature': str,
+        'idx_field': str,
+        'idx_source': str,
+        'idx_measure_1': str,
+        'idx_measure_2': str,
+        'idx_measure_3': str,
+        'idx_time': str,
+    }
+
 
     def __init__(self, inventory: pd.DataFrame) -> None:
         self.inventory = inventory
@@ -15,6 +37,7 @@ class DataInventory():
         inventory = {}
         inventory['filedir'] = []
         inventory['filename'] = []
+        inventory['order'] = []
         inventory['type'] = []
         inventory['subtype'] = []
         inventory['temperature'] = []
@@ -24,12 +47,13 @@ class DataInventory():
         inventory['measure_1'] = []
         inventory['measure_2'] = []
         inventory['measure_3'] = []
+        inventory['idx_temperature'] = []
+        inventory['idx_field'] = []
         inventory['idx_source'] = []
         inventory['idx_measure_1'] = []
         inventory['idx_measure_2'] = []
         inventory['idx_measure_3'] = []
-        inventory['label'] = []
-        inventory['remark'] = []
+        inventory['idx_time'] = []
         return inventory
 
     @classmethod
@@ -43,7 +67,7 @@ class DataInventory():
                 if file.endswith('.dat'):
                     for key in inventory.keys():
                         if key == 'filedir':
-                            inventory[key].append(root)
+                            inventory[key].append(os.path.relpath(root))
                         elif key == 'filename':
                             inventory[key].append(file[:-4])
                         else:
@@ -57,7 +81,7 @@ class DataInventory():
             temppath = os.getcwd()
             filepath = os.path.join(temppath, 'data_inventory')
             filepath = os.path.join(filepath, 'data_inventory.json')
-        tempdf = pd.read_json(filepath, orient='records', lines=True)
+        tempdf = pd.read_json(filepath, orient='records', lines=True, dtype=DataInventory._dtype)
         return cls(tempdf)
     
     def analyze_filename(self):
@@ -72,12 +96,13 @@ class DataInventory():
             else:
                 print(f"{idx}: Can't read curve type from its filename "+
                       "{self.inventory.loc[idx, 'filename']}. Plase enter it manually.")
+            self.inventory.loc[idx, 'order'] = infos[1]
             self.inventory.loc[idx, 'subtype'] = infos[2]
             self._read_source_measure(idx)
             self._get_temperature(idx, infos)
             self._get_field(idx, infos)
             self._get_current(idx, infos)
-        
+
     def _read_source_measure(self, idx):
         fn_infos = self.inventory.loc[idx, 'filename'].split('_')
         title_infos = self._read_title(idx)
@@ -95,6 +120,9 @@ class DataInventory():
                 else:
                     self.inventory.loc[idx, f'idx_measure_{measure_count}'] = self._get_column_index(title_infos, f'meas_volt_X_{fn_info[1:]}')
                 measure_count += 1
+        self.inventory.loc[idx, f'idx_temperature'] = self._get_column_index(title_infos, 'temperature')
+        self.inventory.loc[idx, f'idx_field'] = self._get_column_index(title_infos, 'field')
+        self.inventory.loc[idx, f'idx_time'] = self._get_column_index(title_infos, 'elapsed_time')
 
     def _read_title(self, idx):
         with open(os.path.join(self.inventory.loc[idx,'filedir'], self.inventory.loc[idx,'filename']+'.dat')) as rf:
@@ -168,29 +196,32 @@ class DataInventory():
         """
         set the field value of multiple rows to a same value.
         """
-        self.set_value('field', rows, field_value)
+        self.set_value(rows, 'field', field_value)
 
     def set_temperature(self, rows, temperature_value: int|float|str):
         """
         set the temperature value of multiple rows to a same value.
         """
-        self.set_value('temperature', rows, temperature_value)
+        self.set_value(rows, 'temperature', temperature_value)
 
     def set_current(self, rows, current_value: int|float|str):
         """
         set the current value of multiple rows to a same value.
         """
-        self.set_value('current', rows, current_value)
+        self.set_value(rows, 'current', current_value)
     
-    def set_value(self, key, rows, value):
+    def set_value(self, rows, key, value, string=False):
         if isinstance(value, int|float):
             value = str(value)
         rows = check_iter(rows)
         for row in rows:
-            try:
-                self.inventory.loc[row, key] = PhysNum.from_str(value)
-            except ValueError:
-                print(f"Can't convert {value} into a valid number.")
+            if string:
+                self.inventory.loc[row, key] = value
+            else:
+                try:
+                    self.inventory.loc[row, key] = PhysNum.from_str(value)
+                except ValueError:
+                    print(f"Can't convert {value} into a valid number.")
 
     def get_value(self, key, rows, col, start=0, end=None):
         for row in rows:
@@ -247,3 +278,13 @@ class DataInventory():
     def get_lastest_folder(self):
         return self.inventory['filedir'].iloc[-1]
     
+    def get(self, **kwargs):
+        tempinventory = self.inventory
+        for key, value in kwargs.items():
+            if key in self.inventory.columns:
+                tempinventory = tempinventory.loc[tempinventory[key]==value]
+        return DataInventory(tempinventory)
+
+    def drop(self, rows):
+        rows = check_iter(rows)
+        return DataInventory(self.inventory.drop(rows))
