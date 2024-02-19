@@ -504,3 +504,43 @@ class DataSet():
                 results += list(row_indices)
         return results
     
+    def _search_measure(self, idx):
+        for count in range(1,4):
+            if self.measure in self.ds.loc[idx, f'measure_{count}']:
+                colv = self.ds.loc[idx, f'idx_measure_{count}']
+                break
+        return count, colv
+
+    def factor_datas(self, rows=None, col=None, factor=None):
+        """
+        divide the data of the coly by the factor.
+        default factor value is 1.022, which is the factor of M2b2."""
+        if rows is None:
+            rows = self.data_set.index
+        else:
+            rows = check_iter(rows)
+        for row in rows:
+            if col is None:
+                coly = self.data_set.loc[row, 'idx_measure_2']
+            else:
+                if isinstance(col, str):
+                    if col.startswith('measure'):
+                        coly = self.data_set.loc[row, col]
+                    else:
+                        coly = self._search_measure(col)[1]
+                elif isinstance(col, int):
+                    coly = col
+                else:
+                    raise TypeError("cn't find target column! unsupported col type!")
+            #print(row, coly)
+            self.data_set.loc[row, self.data_key].factor_data(coly, factor)
+    
+    def renorm_datas(self, rows, coly, normidx=0, normvalue=None):
+        pass
+
+    def get(self, **kwargs):
+        tempds = self.data_set
+        for key, value in kwargs.items():
+            if key in self.data_set.columns:
+                tempds = tempds.loc[tempds[key]==value]
+        return tempds.index

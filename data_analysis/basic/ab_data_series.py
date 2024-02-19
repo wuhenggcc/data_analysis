@@ -101,8 +101,12 @@ class AbDataSeries(DataSet, ABC):
             print("Can't get source index from the inventory, seems the data set has different current column index!")
 
     def _show_sources_measures(self):
+        self.measures = []
         self.sources = self.ds.loc[:,'source'].unique()
-        self.measures = [self.ds.loc[:,f'measure_{count}'].unique().item() for count in range(1,4)]
+        for count in range(1,4):
+            self.measures += self.ds.loc[:,f'measure_{count}'].unique().tolist()
+        while '' in self.measures:
+            self.measures.remove('')
         print("The following sources and measures can be used to plot:\n"+
               f"sources: {self.sources}\n"+
               f"measures: {self.measures}")

@@ -475,3 +475,17 @@ class RawData():
             line = '\t'.join(map(str, self.data.loc[dataidx,:]))
             wf.write(line+'\n')
         wf.close()
+
+    def factor_data(self, coly, factor=1.022):
+        """
+        divide the data of the coly by the factor.
+        default factor value is 1.022, which is the factor of M2b2."""
+        if factor is None:
+            factor = 1.022
+        self.data.iloc[:,coly]/=factor
+    
+    def renorm_data(self, coly, normidx=0, normvalue=None):
+        if normvalue is None:
+            self.data.iloc[:,coly] /= self.data.iloc[normidx,coly]
+        else:
+            self.data.iloc[:,coly] /= normvalue
