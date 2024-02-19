@@ -2,6 +2,7 @@ import os
 import matplotlib.pyplot as plt
 
 from data_analysis.basic import RawData, AbDataSeries
+from data_analysis.general import check_iter
 
 class RHSeries(AbDataSeries):
     """
@@ -124,11 +125,11 @@ class RHSeries(AbDataSeries):
         self.create_labels([self.base, 'fdir'],infosuffix=[self.meta['units'][self.base],''])
         for idx in range(0,self.ds.index.shape[0],2):
             colx = self.ds.loc[idx, 'idx_field']
-            coly = self._search_measure(idx)
+            coly = self._search_measure(idx)[2]
             #print(colx, coly)
             fig,ax=self.shows(idx,colx,coly,colors=['orange'])
             colx = self.ds.loc[idx+1, 'idx_field']
-            coly = self._search_measure(idx+1)
+            coly = self._search_measure(idx+1)[2]
             #print(colx, coly)
             self.add_shows(ax, idx+1,colx,coly,colors=['green'])
             ax.legend(frameon=False)
@@ -139,7 +140,7 @@ class RHSeries(AbDataSeries):
         self.create_labels([self.base, 'fdir'],infosuffix=[self.meta['units'][self.base],''])
         for idx in self.ds.index:
             colx = self.ds.loc[idx, 'idx_field']
-            coly = self._search_measure(idx)
+            coly = self._search_measure(idx)[2]
             fig,ax=self.show(idx,[colx,colx],[coly+3,coly+2],ls='',marker='.')
             ax.legend(frameon=False)
             picname='SHxy_'+picname_prefix+'_'+str(self.ds.loc[idx,'label'])
@@ -149,7 +150,7 @@ class RHSeries(AbDataSeries):
         self.create_labels([self.base, 'fdir'],infosuffix=[self.meta['units'][self.base],''])
         for idx in self.ds.index:
             colx = self.ds.loc[idx, 'idx_field']
-            coly = self._search_measure(idx)
+            coly = self._search_measure(idx)[2]
             fig,ax=self.show(idx,colx,coly)
             ax2 = self.add_twin(ax, idx,colx,coly+3,ls='',marker='.',color='purple')
             ax2.legend(loc='lower right')
@@ -160,14 +161,16 @@ class RHSeries(AbDataSeries):
     def _search_measure(self, idx):
         for count in range(1,4):
             if self.measure in self.ds.loc[idx, f'measure_{count}']:
+                colv = self.ds.loc[idx, f'idx_measure_{count}']
                 colfh = self.ds.loc[idx, f'idx_res_{count}']
-        return colfh
+                break
+        return count, colv, colfh
 
     def extract_rn(self, row, field, examine=True):
         tempdata = self.ds.loc[row, self.data_key].data
         colf = self.ds.loc[row, 'idx_field']
         seldata = tempdata.loc[tempdata.iloc[:, colf]>field]
-        colfh = self._search_measure(row)
+        colfh = self._search_measure(row)[2]
         self.rn = seldata.iloc[:, colfh].mean()
         if examine:
             self.examine_rn(row)
@@ -185,7 +188,7 @@ class RHSeries(AbDataSeries):
             rn = self.rn/2
         for idx in self.ds.index:
             colf = self.ds.loc[idx, 'idx_field']
-            colfh = self._search_measure(idx)
+            colfh = self._search_measure(idx)[2]
             temp = self.ds.loc[idx, self.data_key].data
             zero_idx = abs(temp.iloc[:, colf]).idxmin()
             #print(idx, zero_idx)
@@ -234,7 +237,7 @@ class RHSeries(AbDataSeries):
         if rn is None:
             rn = self.rn
         colf = self.ds.loc[row, 'idx_field']
-        colfh = self._search_measure(row)
+        colfh = self._search_measure(row)[2]
         fig,ax = self.show(row, colf, colfh)
         ax.axhline(y=rn, color='red')
     
@@ -297,3 +300,61 @@ class RHSeries(AbDataSeries):
             else:
                 result=''
         return result
+
+    def factor_datas(self, rows=None, col=None, factor=None, Force=False):
+        """
+        divide the data of the coly by the factor.
+        default factor value is 1.022, which is the factor of M2b2."""
+        if rows is None:
+            rows = self.data_set.index
+        else:
+            rows = check_iter(rows)
+        for row in rows:
+            if col is None:
+                coly = self.data_set.loc[row, 'idx_res_2']
+            else:
+                if isinstance(col, str):
+                    if col.startswith('measure'):
+                        coly = self.data_set.loc[row, col]
+                    else:
+                        coly = self._search_measure(col)[2]
+                elif isinstance(col, int):
+                    coly = col
+                else:
+                    raise TypeError("cn't find target column! unsupported col type!")
+            #print(row, coly)
+            self.data_set.loc[row, self.data_key].factor_data(coly, factor)
+            self.data_set.loc[row, self.data_key].factor_data(coly+1, factor)
+            if self.SH:
+                self.data_set.loc[row, self.data_key].factor_data(coly+2, factor)
+                self.data_set.loc[row, self.data_key].factor_data(coly+3, factor)
+    
+    def plot_same_measure(self, rows, measure=None, **kwargs):
+        """
+        requires self.measure
+        """
+        if measure is not None:
+            self.measure = measure
+        rows = check_iter(rows)
+        colxs = []
+        colys = []
+        self.create_labels('source', infoprefix='I', suffix=f'R{self.measure}')
+        for row in rows:
+            colxs.append(self.ds.loc[row, 'idx_field'])
+            colys.append(self._search_measure(row)[2])
+        self.fig, ax = self.shows_array(rows, colxs, colys, **kwargs)
+        self.show_legend(ax)
+        return self.fig, ax
+    
+    def plot_single_row(self, row, **kwargs):
+        colys = []
+        for count in range(1,4):
+            tempcoly = self.data_set.loc[row, f'idx_res_{count}']
+            if tempcoly != '':
+                colys.append(tempcoly)
+        self.batch_set(row, 'gen_label', colys, prefix='I'+self.data_set.loc[row, 'source']+'_R')
+        colxs = [self.data_set.loc[row, 'idx_field'] for coly in colys]
+        self.fig, ax=self.show(row, colxs, colys, **kwargs)
+        self.show_legend(ax)
+        return self.fig, ax
+

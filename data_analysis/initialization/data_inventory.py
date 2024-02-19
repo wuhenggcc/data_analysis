@@ -272,7 +272,7 @@ class DataInventory():
         if not isinstance(other, DataInventory):
             raise TypeError(f"{other} is not DataInventory type!")
         else:
-            new_data_set = pd.concat([self.data_set, other.data_set], ignore_index=True)
+            new_data_set = pd.concat([self.inventory, other.inventory], ignore_index=True)
             return DataInventory(new_data_set)
     
     def get_lastest_folder(self):

@@ -20,10 +20,11 @@ class PeakFinder():
     5. export_peaks()
     """
 
-    def __init__(self, mapping_data, dvdionly=False) -> None:
+    def __init__(self, mapping_data, measure, dvdionly=False) -> None:
         self.mpdata = mapping_data
         self.dvdionly = dvdionly
         self._check_mpdata()
+        self.init_mapping_data(measure)
         self.test_single = True
         self.init_scipy_find_peaks_parameters()
         self.init_linearfit_parameters()
@@ -34,6 +35,11 @@ class PeakFinder():
         else:
             self.mpdata.data_set['peaks'] = ''
     
+    def init_mapping_data(self, measure):
+        self.mpdata.measure = measure
+        self.mpdata.init_from_inventory()
+        self.mpdata.init_mapping()
+
     def reset_peaks(self):
         self.mpdata.data_set['peaks'] = ''
     
@@ -75,6 +81,7 @@ class PeakFinder():
         self.plateau_size=None
 
     def extract_peaks(self, method='scipy', rows=None, **kwargs):
+        self.temppeakprops = []
         match method:
             case 'scipy':
                 print("If the results are not good enough, try to play with the parameter self.prominence.")
@@ -88,10 +95,13 @@ class PeakFinder():
         else:
             indices = check_iter(rows)
         for idx in indices:
-            temppeaks = func(idx, **kwargs)
+            temppeaks, temppeakprop = func(idx, **kwargs)
             tempdata = self.mpdata.ds.loc[idx,self.mpdata.data_key].data.iloc[temppeaks,:]
+            for key in temppeakprop:
+                tempdata.insert(len(tempdata.columns), key+' (a.u.)', temppeakprop[key])
             #print(tempdata)
             self.mpdata.ds.loc[idx,'peaks'] = RawData(tempdata)
+            self.temppeakprops.append(temppeakprop)
         
     def examine_peaks(self, rows=None, single=False, mode='iv'):
         """
@@ -138,10 +148,10 @@ class PeakFinder():
     def scipy_find_peaks(self, idx):
         tempdata = self.mpdata.data_set.loc[idx, self.mpdata.data_key]
         coly = self.mpdata._search_measure(idx)[2]
-        peaks,_ = signal.find_peaks(tempdata.data.iloc[:,coly], self.height, self.threshold,\
+        peaks, props = signal.find_peaks(tempdata.data.iloc[:,coly], self.height, self.threshold,\
                                    self.distance, self.prominence, self.width, self.wlen,\
                                    self.rel_height, self.plateau_size)
-        return peaks
+        return peaks, props
 
     def linearfit_find_peaks(self, index, TEST_SINGLE=True,\
                 showax2=True, showax3=False, peak_xmin=-np.inf, peak_xmax=np.inf):

@@ -167,7 +167,7 @@ class IVSeries(AbDataSeries):
     def auto_peak(self, prominence=1, prefix=None, suffix=None):
         self.init_from_inventory()
         self.init_mapping_data()
-        self.mapping_data.init_peak_finder()
+        #self.mapping_data.init_peak_finder()
         if prefix is None:
             if self.base == 'temperature':
                 prefix = 'IVT'
