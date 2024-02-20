@@ -14,10 +14,16 @@ class DataSet():
         #print('init ds')
         self.data_set = data_set
         self.set_colors(len(self.data_set.index))
+        if 'color' not in self.data_set.columns:
+            self.data_set.insert(len(self.data_set.columns), 'default_color', self.colors)
         if metadata is None:
             self._meta = self._init_meta()
         else:
             self._meta = metadata
+        self._info_columns = ['filename', 'subtype', 'temperature', 'current',
+                            'field', 'source', 'measure_1','measure_2', 'measure_3',
+                            'idx_temperature', 'idx_field', 'idx_source', 'idx_measure_1',
+                            'idx_measure_2', 'idx_measure_3']
     
     @classmethod
     def from_filepath(cls, filepath):
@@ -89,6 +95,14 @@ class DataSet():
         else:
             raise KeyError(f'{newkey} is not the columns of the dataset.')
     
+    @property
+    def info_columns(self):
+        return self._info_columns
+    
+    @property
+    def info(self):
+        return self.ds.loc[:, self.info_columns]
+
     def reg_unit(self, key, unit):
         self._meta['units'][key] = unit
 

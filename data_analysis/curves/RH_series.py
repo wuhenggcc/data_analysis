@@ -17,13 +17,10 @@ class RHSeries(AbDataSeries):
         AbDataSeries.__init__(self, data_set, base, metadata)
         #print(self.meta)
         self._SH=False
-    
-    @property
-    def info(self):
-        columns = ['filename', 'type', 'subtype', 'temperature', 'field', 'source',
-                'measure_1', 'measure_2', 'measure_3', 'idx_temperature',
-                'idx_field', 'idx_source', 'idx_measure_1', 'idx_measure_2', 'idx_measure_3']
-        return self.data_set.loc[:,columns]
+        self._info_columns = ['filename', 'subtype', 'temperature', 'current',
+                            'source', 'measure_1','measure_2',
+                            'idx_temperature', 'idx_field', 'idx_measure_1',
+                            'idx_measure_2']
 
     @property
     def SH(self):

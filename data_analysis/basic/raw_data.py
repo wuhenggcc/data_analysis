@@ -57,19 +57,23 @@ class RawData():
             'full': list(self.data.columns),
             'short': self.temp_column_keys,
             'unit': units,
-            'label': [''*i for i in range(len(self.data.columns))]
+            'label': [''*i for i in range(len(self.data.columns))],
+            'color': [''*i for i in range(len(self.data.columns))],
         }
         #print(self._columns)
         self._columns = pd.DataFrame(self._columns)
 
     def set_label(self, col, new_label):
-        self._columns['label'][col] = new_label
+        self._columns.loc[col, 'label'] = new_label
     
     def set_unit(self, col, new_unit):
-        self._columns['unit'][col] = PhysUnit.from_str(new_unit)
+        self._columns.loc[col, 'unit'] = PhysUnit.from_str(new_unit)
 
-    def set_column(self, key, idx, text):
-        self._columns[key][idx]=text
+    def set_color(self, col, color):
+        self.columns.loc[col, 'color'] = color
+
+    def set_column(self, col, key, text):
+        self._columns.loc[col, key] = text
 
     def update_columns(self):
         temp_columns = {}
@@ -131,11 +135,12 @@ class RawData():
             self.set_unit(col, str(new_scale.scale)+self._columns['unit'][col]._var.unit)
         self._verify_columns()
 
-    def show(self, xcol, ycol, plottype='xy', colors=None, **kwargs):
-        xkeys = check_iter(xcol)
-        ykeys = check_iter(ycol)
-        if len(xkeys) != len(ykeys):
-            raise ValueError(f"x ({len(xkeys)}) have different shape with y ({len(ykeys)}).")
+    def show(self, xcols, ycols, plottype='xy', **kwargs):
+        xcols = check_iter(xcols)
+        ycols = check_iter(ycols)
+        if len(xcols) != len(ycols):
+            raise ValueError(f"x ({len(xcols)}) have different shape with y ({len(ycols)}).")
+        kwargs = self._check_params(ycols, **kwargs)
         self.fig, ax = plt.subplots()
         self.fig.set_size_inches(5,5)
         match plottype:
@@ -147,82 +152,60 @@ class RawData():
                 func = self.plot_ivflip
             case _:
                 raise ValueError(f"{plottype} is not supported!")
-        if colors is None:
-            for idx in range(len(xkeys)):
-                func(ax, xkeys[idx], ykeys[idx], **kwargs)
-        else:
-            if isinstance(colors, tuple):
-                colors=[colors]
-            for idx in range(len(xkeys)):
-                func(ax, xkeys[idx], ykeys[idx], color=colors[idx], **kwargs)
+        for col in zip(xcols, ycols):
+            if self.columns.loc[col[1], 'color'] != '':
+                kwargs['color'] = self.columns.loc[col[1], 'color']
+            if self.columns.loc[col[1], 'label'] != '':
+                kwargs['label'] = self.columns.loc[col[1], 'label']
+            func(ax, col[0], col[1], **kwargs)
+            try:
+                kwargs.pop('color')
+                kwargs.pop('label')
+            except KeyError:
+                pass
         axes_default(ax)
-        #plt.show()
         return self.fig, ax
 
-    def add_show(self, ax, xcol, ycol, **kwargs):
+    def add_show(self, ax, xcols, ycols, **kwargs):
         """
         colors:
         labels:
         """
-        xcol = check_iter(xcol)
-        ycol = check_iter(ycol)
-        if len(xcol) != len(ycol):
-            raise ValueError(f"x ({len(xcol)}) have different shape with y ({len(ycol)}).")
-        templabels = kwargs.get('labels')
-        colors = kwargs.get('colors')
-        defaultlabel, labels = self._check_batch_params(templabels)
-        defaultcolor, colors = self._check_batch_params(colors)
-        if defaultcolor:
-            for idx in range(len(xcol)):
-                if defaultlabel:
-                    try:
-                        label = kwargs['label']
-                    except KeyError:
-                        try:
-                            kwargs['label'] = self._columns.loc[ycol[idx], 'label']
-                        except KeyError:
-                            kwargs['label'] = None
-                else:
-                    kwargs['label'] = labels[idx]
-                self.plot_simple(ax, xcol[idx], ycol[idx], **kwargs)
+        xcols = check_iter(xcols)
+        ycols = check_iter(ycols)
+        if len(xcols) != len(ycols):
+            raise ValueError(f"x ({len(xcols)}) have different shape with y ({len(ycols)}).")
+        kwargs = self._check_params(ycols, **kwargs)
+        for col in zip(xcols, ycols):
+            if self.columns.loc[col[1], 'color'] != '':
+                kwargs['color'] = self.columns.loc[col[1], 'color']
+            if self.columns.loc[col[1], 'label'] != '':
+                kwargs['label'] = self.columns.loc[col[1], 'label']
+            self.plot_simple(ax, col[0], col[1], **kwargs)
+            try:
+                kwargs.pop('color')
                 kwargs.pop('label')
-        else:
-            for idx in range(len(xcol)):
-                if defaultlabel:
-                    try:
-                        label = kwargs['label']
-                    except KeyError:
-                        try:
-                            kwargs['label'] = self._columns.loc[ycol[idx], 'label']
-                        except KeyError:
-                            kwargs['label'] = None
-                else:
-                    kwargs['label'] = labels[idx]
-                self.plot_simple(ax, xcol[idx], ycol[idx], color=colors[idx], **kwargs)
-                kwargs.pop('label')
+            except KeyError:
+                pass
     
-    def _check_batch_params(self, param):
-        if param is None:
-            return (True, param)
-        else:
-            if isinstance(param, tuple):
-                results =[param]
-            else:
-                results = param
-            return (False, results)
+    def _check_params(self, ycols, **kwargs):
+        colors = kwargs.get('colors')
+        labels = kwargs.get('labels')
+        if colors is not None:
+            colors = check_iter(colors)
+            for item in zip(ycols, colors):
+                self.set_color(item[0], item[1])
+            kwargs.pop('colors')
+        if labels is not None:
+            labels = check_iter(labels)
+            for item in zip(ycols, labels):
+                self.set_label(item[0], item[1])
+            kwargs.pop('labels')
+        return kwargs
 
-    def add_twin(self, ax, xcol, ycol, colors=None, **kwargs):
-        xcol = check_iter(xcol)
-        ycol = check_iter(ycol)
+    def add_twin(self, ax, xcols, ycols, **kwargs):
         ax2 = ax.twinx()
-        if colors is None:
-            for idx in range(len(xcol)):
-                self.plot_xy(ax2, xcol[idx], ycol[idx], **kwargs)
-        else:
-            if isinstance(colors, tuple):
-                colors=[colors]
-            for idx in range(len(xcol)):
-                self.plot_xy(ax2, xcol[idx], ycol[idx], color=colors[idx], **kwargs)
+        self.add_show(ax2, xcols, ycols, **kwargs)
         axes_default(ax2, twinx=True)
         return ax2
     
@@ -328,19 +311,19 @@ class RawData():
     def set_axis_labels(self, ax, xcol, ycol, xlabel=None, ylabel=None, xunit=None, yunit=None):
         """need to be modified"""
         if xunit is None:
-            tempxunit = self._columns['unit'][xcol].latex
+            tempxunit = self._columns.loc[xcol, 'unit'].latex
         else:
             tempxunit = xunit
         if yunit is None:
-            tempyunit = self._columns['unit'][ycol].latex
+            tempyunit = self._columns.loc[ycol, 'unit'].latex
         else:
             tempyunit = yunit
         if xlabel is None:
-            tempxlabel = self._columns['unit'][xcol].abvar
+            tempxlabel = self._columns.loc[xcol, 'unit'].abvar
         else:
             tempxlabel = xlabel
         if ylabel is None:
-            tempylabel = self._columns['unit'][ycol].abvar
+            tempylabel = self._columns.loc[ycol, 'unit'].abvar
         else:
             tempylabel = ylabel
         xxlabel = "$%s\ \mathrm{(%s)}$" % (tempxlabel, tempxunit)
@@ -389,6 +372,8 @@ class RawData():
                 fun = self.del_column
             case 'gen_label':
                 fun = self.gen_label
+            case 'set_color':
+                fun = self.set_color
             case _:
                 print("wrong argument!")
         fun(col, item, **kwargs)
