@@ -108,7 +108,7 @@ class IV4p(DataSet):
         sources = check_iter(sources)
         for source in sources:
             positions.extend(self._search_label(source))
-        print(positions)
+        #print(positions)
         if positions is None:
             raise KeyError(f'Unable to find corresponding data with source: {source}. Please check the source label again.')
         else:
@@ -142,12 +142,15 @@ class IV4p(DataSet):
             plt_list['row'] = plt_list['row'].astype(int)
             plt_list['x'] = plt_list['x'].astype(int)
             plt_list['y'] = plt_list['y'].astype(int)
-            self._rescale(plt_list, 'x')
-            self._rescale(plt_list, 'y')
+            #self._rescale(plt_list, 'x')
+            #self._rescale(plt_list, 'y')
             plt_list = plt_list.sort_values('ylabel', ignore_index=True)
             #print(plt_list)
             #print(plt_list.dtypes)
+            self.aligned_rescale(plt_list.loc[:,'row'], plt_list.loc[:,'x'])
+            self.aligned_rescale(plt_list.loc[:,'row'], plt_list.loc[:,'y'])
             colors = make_colors('rainbow', len(plt_list.index))
+            #self.fig, ax = self.shows_array(plt_list.loc[:,'row'].tolist(), plt_list.loc[:,'x'].tolist(), plt_list.loc[:,'y'].tolist(), 'iv', colors=colors)
             self.fig,ax=self.show(plt_list.loc[0,'row'], plt_list.loc[0,'x'], plt_list.loc[0,'y'], 'iv', color=colors[0])
             for idx in range(1, len(plt_list)):
                 self.add_show(ax, plt_list.loc[idx,'row'], plt_list.loc[idx,'x'], plt_list.loc[idx,'y'], color=colors[idx])

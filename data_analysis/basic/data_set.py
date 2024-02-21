@@ -13,9 +13,9 @@ class DataSet():
     def __init__(self, data_set, metadata=None) -> None:
         #print('init ds')
         self.data_set = data_set
-        self.set_colors(len(self.data_set.index))
-        if 'color' not in self.data_set.columns:
-            self.data_set.insert(len(self.data_set.columns), 'default_color', self.colors)
+        self._init_columns()
+        """if 'default_color' not in self.data_set.columns:
+            self.data_set.insert(len(self.data_set.columns), 'default_color', self.colors)"""
         if metadata is None:
             self._meta = self._init_meta()
         else:
@@ -23,8 +23,16 @@ class DataSet():
         self._info_columns = ['filename', 'subtype', 'temperature', 'current',
                             'field', 'source', 'measure_1','measure_2', 'measure_3',
                             'idx_temperature', 'idx_field', 'idx_source', 'idx_measure_1',
-                            'idx_measure_2', 'idx_measure_3']
+                            'idx_measure_2', 'idx_measure_3', 'label', 'color']
     
+    def _init_columns(self):
+        colors = make_colors('rainbow', len(self.data_set.index))
+        if 'color' not in self.data_set.columns:
+            self.data_set.insert(len(self.data_set.columns), 'color', colors)
+        for key in ['label']:
+            if key not in self.data_set.columns:
+                self.data_set.insert(len(self.data_set.columns), key, '')
+
     @classmethod
     def from_filepath(cls, filepath):
         data_set = {}
@@ -101,7 +109,7 @@ class DataSet():
     
     @property
     def info(self):
-        return self.ds.loc[:, self.info_columns]
+        return self.ds.loc[:, self._info_columns]
 
     def reg_unit(self, key, unit):
         self._meta['units'][key] = unit
@@ -228,7 +236,7 @@ class DataSet():
                 keys.append(col)
         self.data_set = self.data_set.sort_values(by = keys, ignore_index=True, **kwargs)
 
-    def show(self, row, xcol, ycol, plottype='xy',colors=None, **kwargs):
+    def show(self, row, xcol, ycol, plottype='xy', **kwargs):
         """
         plottype options:
             'iv': add zero lines at both x and y axis
@@ -237,7 +245,7 @@ class DataSet():
             mask_ol: (default: False)
             ol_threshold: (default: 1e35)
         """
-        self.fig, ax = self.data_set[self.data_key][row].show(xcol, ycol, plottype, colors, **kwargs)
+        self.fig, ax = self.data_set.loc[row, self.data_key].show(xcol, ycol, plottype, **kwargs)
         return self.fig, ax
 
     def add_show(self, ax, row, xcol, ycol, **kwargs):
@@ -246,18 +254,18 @@ class DataSet():
         mask_ol: (default: False)
         ol_threshold: (default: 1e35)
         """
-        self.data_set[self.data_key][row].add_show(ax, xcol, ycol, **kwargs)
+        self.data_set.loc[row, self.data_key].add_show(ax, xcol, ycol, **kwargs)
     
-    def add_twin(self, ax, row, xcol, ycol, colors=None, **kwargs):
+    def add_twin(self, ax, row, xcol, ycol, **kwargs):
         """
         supported keyword arguments:
         mask_ol: (default: False)
         ol_threshold: (default: 1e35)
         """
-        ax2 = self.data_set[self.data_key][row].add_twin(ax, xcol, ycol, colors, **kwargs)
+        ax2 = self.data_set.loc[row, self.data_key].add_twin(ax, xcol, ycol, **kwargs)
         return ax2
 
-    def shows(self, rows, xcol, ycol, plottype=None, colors = None, markers = None, **kwargs):
+    def shows(self, rows, xcol, ycol, plottype=None, markers = None, **kwargs):
         """
         supported keyword arguments:
         mask_ol: (default: False)
@@ -269,43 +277,70 @@ class DataSet():
             ax.axhline(y=0, color='grey', ls='--')
             ax.axvline(x=0, color='grey', ls='--')
         rows = check_iter(rows)
-        if colors is None:
-            colors=self.colors
+        kwargs = self._check_params(rows, **kwargs)
         if markers is not None:
             markers = check_iter(markers)
         for ridx, row in enumerate(rows):
-            if 'label' in self.data_set.columns:
-                templabel = self.data_set['label'][row]
-            else:
-                templabel = None
+            if self.data_set.loc[row, 'color'] != '':
+                kwargs['color'] = self.data_set.loc[row, 'color']
+            if self.data_set.loc[row, 'label'] != '':
+                kwargs['label'] = self.data_set.loc[row, 'label']
             if markers is None:
-                self.data_set[self.data_key][row].plot_simple(ax, xcol, ycol, label=templabel, color=colors[ridx], **kwargs)
+                self.data_set[self.data_key][row].plot_simple(ax, xcol, ycol, **kwargs)
             else:
-                self.data_set[self.data_key][row].plot_simple(ax, xcol, ycol, label=templabel, color=colors[ridx], marker=markers[ridx], fillstyle='none', **kwargs)
-            
+                self.data_set[self.data_key][row].plot_simple(ax, xcol, ycol, marker=markers[ridx], fillstyle='none', **kwargs)
+            try:
+                kwargs.pop('color')
+                kwargs.pop('label')
+            except KeyError:
+                pass
         self.set_axis_labels(ax, rows[-1], xcol, ycol)
         axes_default(ax)
         return self.fig, ax
     
-    def add_shows(self, ax, rows, xcol, ycol, colors = None, **kwargs):
+    def add_shows(self, ax, rows, xcol, ycol, **kwargs):
         """
         supported keyword arguments:
         mask_ol: (default: False)
         ol_threshold: (default: 1e35)
         """
         rows = check_iter(rows)
-        if colors is None:
-            for row in rows:
-                self.data_set.loc[row, self.data_key].plot_simple(ax, xcol, ycol, label = self.data_set['label'][row], color=self.colors[row], **kwargs)
-        else:
-            for ridx, row in enumerate(rows):
-                self.data_set.loc[row, self.data_key].plot_simple(ax, xcol, ycol, label = self.data_set['label'][row], color=colors[ridx], **kwargs)
+        kwargs = self._check_params(rows, **kwargs)
+        for row in rows:
+            if self.data_set.loc[row, 'color'] != '':
+                kwargs['color'] = self.data_set.loc[row, 'color']
+            if self.data_set.loc[row, 'label'] != '':
+                kwargs['label'] = self.data_set.loc[row, 'label']
+            self.data_set.loc[row, self.data_key].plot_simple(ax, xcol, ycol, **kwargs)
+            try:
+                kwargs.pop('color')
+                kwargs.pop('label')
+            except KeyError:
+                pass
     
     def shows_array(self, rows, xcols, ycols, plottype=None, **kwargs):
-        self.fig, ax = self.shows(rows[0], xcols[0], ycols[0], plottype, **kwargs)
-        for idx in range(1, len(rows)):
-            #print(rows[idx],xcols[idx],ycols[idx])
-            self.add_shows(ax, rows[idx], xcols[idx], ycols[idx], **kwargs)
+        self.fig, ax = plt.subplots()
+        self.fig.set_size_inches(5,5)
+        if plottype == 'iv':
+            ax.axhline(y=0, color='grey', ls='--')
+            ax.axvline(x=0, color='grey', ls='--')
+        rows = check_iter(rows)
+        xcols = check_iter(xcols)
+        ycols = check_iter(ycols)
+        kwargs = self._check_params(rows, **kwargs)
+        for item in zip(rows, xcols, ycols):
+            if self.data_set.loc[item[0], 'color'] != '':
+                kwargs['color'] = self.data_set.loc[item[0], 'color']
+            if self.data_set.loc[item[0], 'label'] != '':
+                kwargs['label'] = self.data_set.loc[item[0], 'label']
+            self.data_set[self.data_key][item[0]].plot_simple(ax, item[1], item[2], **kwargs)
+            try:
+                kwargs.pop('color')
+                kwargs.pop('label')
+            except KeyError:
+                pass
+        self.set_axis_labels(ax, rows[-1], xcols[-1], ycols[-1])
+        axes_default(ax)
         return self.fig, ax
 
     def create_labels(self, infos, rows=None, prefix=None, suffix=None, new_scale=None, digits=None, infoprefix=None, infosuffix=None):
@@ -368,16 +403,44 @@ class DataSet():
                 label += suffix
             self.data_set.loc[idx,'label'] = label
 
-    def set_labels(self, row, new_label):
-        self.data_set.loc[row, 'label'] = new_label
+    def _check_params(self, rows, **kwargs):
+        colors = kwargs.get('colors')
+        labels = kwargs.get('labels')
+        if colors is not None:
+            self.set_colors(rows, colors)
+            kwargs.pop('colors')
+        if labels is not None:
+            self.set_labels(rows, labels)
+            kwargs.pop('labels')
+        return kwargs
+
+    def set_labels(self, rows, labels):
+        rows = check_iter(rows)
+        labels = check_iter(labels)
+        for item in zip(rows, labels):
+            self.data_set.loc[item[0], 'label'] = item[1]
+    
+    def set_colors(self, rows, colors):
+        rows = check_iter(rows)
+        colors = check_iter(colors)
+        for row, color in zip(rows, colors):
+            self.data_set.at[row, 'color'] = color
 
     def set_axis_labels(self, ax, row, xcol, ycol, xlabel=None, ylabel=None, xunit=None, yunit=None):
         self.data_set.loc[row, self.data_key].set_axis_labels(ax, xcol, ycol, xlabel, ylabel, xunit, yunit)
 
-    def set_colors(self, nums=None, colormap='rainbow'):
-        if nums is None:
-            nums = len(self.data_set.index)
-        self.colors = make_colors(colormap, nums)
+    def create_colors(self, rows=None, colormap='rainbow'):
+        if rows is None:
+            rows = self.data_set.index
+        else:
+            rows = check_iter(rows)
+        nums = len(rows)
+        colors = make_colors(colormap, nums)
+        for item in zip(rows, colors):
+            self.data_set.at[item[0], 'color'] = item[1]
+    
+    def clear_colors(self):
+        self.data_set.loc[:,'color'] = ''
 
     def save_fig(self, filepath, filename, fig_type=None):
         if not os.path.exists(filepath):
@@ -550,7 +613,8 @@ class DataSet():
             self.data_set.loc[row, self.data_key].factor_data(coly, factor)
     
     def renorm_datas(self, rows, coly, normidx=0, normvalue=None):
-        pass
+        for row in rows:
+            self.data_set.loc[row, self.data_key].renorm_data(coly, normidx, normvalue)
 
     def get(self, **kwargs):
         tempds = self.data_set
@@ -558,3 +622,20 @@ class DataSet():
             if key in self.data_set.columns:
                 tempds = tempds.loc[tempds[key]==value]
         return tempds.index
+    
+    def aligned_rescale(self, rows, cols):
+        rows = check_iter(rows)
+        cols = check_iter(cols)
+        if len(rows)!= len(cols):
+            raise ValueError(r"rows and cols should have the same length.")
+        tempmax = []
+        for row, col in zip(rows, cols):
+            #print(idx, count, coly)
+            tempvalue = self.ds.loc[row, self.data_key].data.iloc[:,col].abs().max()
+            tempunit = self.ds.loc[row, self.data_key].columns.loc[col,'unit']
+            tempmax.append(PhysNum(tempvalue, tempunit.scale))
+        temp = max(tempmax)
+        temp.auto_scale()
+        new_scale = str(temp.scale)
+        for row, col in zip(rows, cols):
+            self.batch_set(row, 'rescale', col, new_scale)

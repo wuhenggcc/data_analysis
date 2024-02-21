@@ -27,7 +27,7 @@ class AbDataSeries(DataSet, ABC):
         DataSet.__init__(self, data_set, metadata)
         #print('init ab done')
         self._meta['base'] = base
-        #self._check_base()
+        self._check_base()
         temppicpath=os.getcwd()
         self._picpath = os.path.join(temppicpath, 'temppics')
     

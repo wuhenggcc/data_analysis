@@ -2,6 +2,7 @@
 {"variable":"field","abbr":"B","unit":"T","latex":"T"}
 {"variable":"field","abbr":"B","unit":"Oe","latex":"Oe"}
 {"variable":"Magnetoresistance","abbr":"MR","unit":"%","latex":"\\%"}
+{"variable":"Norm","abbr":"Norm","unit":"%","latex":"\\%"}
 {"variable":"time","abbr":"t","unit":"s","latex":"s"}
 {"variable":"time","abbr":"t","unit":"sec","latex":"s"}
 {"variable":"current","abbr":"I","unit":"A","latex":"A"}

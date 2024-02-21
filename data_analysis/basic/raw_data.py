@@ -40,9 +40,6 @@ class RawData():
         return new_data
         #self.update_columns()
     
-    def swap_columns(self, cols):
-        pass
-    
     def _trim_columns(self):
         #self._columns = list(self.data.columns)
         self.temp_column_keys = []
@@ -51,12 +48,15 @@ class RawData():
         #self.data.columns = column_keys
 
     def _create_columns(self):
-        units = [column_key.split('(')[1].split(')')[0].strip(' ') for column_key in self.data.columns]
-        units = map(PhysUnit.from_str, units)
+        units = [PhysUnit.from_str(column_key.split('(')[1].split(')')[0].strip(' ')) for column_key in self.data.columns]
+        #units = map(PhysUnit.from_str, units)
+        variables = [unit._var for unit in units]
+        #print(units, variables)
         self._columns = {
             'full': list(self.data.columns),
             'short': self.temp_column_keys,
             'unit': units,
+            'variable': variables,
             'label': [''*i for i in range(len(self.data.columns))],
             'color': [''*i for i in range(len(self.data.columns))],
         }
@@ -74,6 +74,9 @@ class RawData():
 
     def set_column(self, col, key, text):
         self._columns.loc[col, key] = text
+    
+    def set_variable(self, col, variable):
+        self._columns.loc[col, 'variable'] = PhysVar.from_var(variable)
 
     def update_columns(self):
         temp_columns = {}
@@ -83,6 +86,7 @@ class RawData():
             if column_key not in self._columns['full'].values:
                 temp_columns['full'].append(column_key)
                 temp_columns['unit']= PhysUnit.from_str(column_key.split('(')[1].split(')')[0].strip(' '))
+                temp_columns['variable'] = temp_columns['unit']._var
                 temp_columns['short'] = column_key.split('(')[0].strip(' ')
         for idx in self._columns.index:
             if (self._columns.loc[idx, 'full'] not in self.data.columns) and (self._columns.loc[idx, 'short'] not in self.data.columns):
@@ -319,11 +323,11 @@ class RawData():
         else:
             tempyunit = yunit
         if xlabel is None:
-            tempxlabel = self._columns.loc[xcol, 'unit'].abvar
+            tempxlabel = self._columns.loc[xcol, 'variable'].abvar
         else:
             tempxlabel = xlabel
         if ylabel is None:
-            tempylabel = self._columns.loc[ycol, 'unit'].abvar
+            tempylabel = self._columns.loc[ycol, 'variable'].abvar
         else:
             tempylabel = ylabel
         xxlabel = "$%s\ \mathrm{(%s)}$" % (tempxlabel, tempxunit)
@@ -469,8 +473,12 @@ class RawData():
             factor = 1.022
         self.data.iloc[:,coly]/=factor
     
-    def renorm_data(self, coly, normidx=0, normvalue=None):
+    def renorm_data(self, coly, normidx=None, normvalue=None):
+        newkey = 'norm_'+self._columns.loc[coly, 'short'] + ' (%)'
         if normvalue is None:
-            self.data.iloc[:,coly] /= self.data.iloc[normidx,coly]
+            self.data[newkey] = self.data.iloc[:,coly]/self.data.iloc[normidx, coly]
         else:
-            self.data.iloc[:,coly] /= normvalue
+            self.data[newkey] = self.data.iloc[:,coly]/normvalue
+        self.update_columns()
+        tempcol = self.columns.loc[self.columns['full']==newkey].index.item()
+        self.columns.loc[tempcol, 'variable'] = PhysVar.from_var('Norm')

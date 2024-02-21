@@ -241,7 +241,7 @@ class PeakSeries(DataSet):
     def _uni_plot(self, rows, col, **kwargs):
         self.aligned_rescale(rows, 0)
         self.aligned_rescale(rows, col)
-        self.set_colors(len(rows))
+        self.create_colors(rows)
         self.fig, ax =self.shows(rows, 0, col, ls='', markers=PeakSeries._markers, **kwargs)
         self.show_legend(ax, handlelength=0.2)
         return self.fig, ax
