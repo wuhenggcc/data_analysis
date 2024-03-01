@@ -39,7 +39,7 @@ class PeakSeries(DataSet):
             'Ic': 'I',
         }
     }
-    _markers = ['s', 'o', '^', 'd', 'v', '<', '>', 'p', '*', 'h', 'H', 'P', 'X']
+    _markers = ['s', 'o', 'd', '^', 'v', '<', '>', 'p', '*', 'h', 'H', 'P', 'X']
 
     def __init__(self, data_set, type) -> None:
         DataSet.__init__(self, data_set)
@@ -58,19 +58,19 @@ class PeakSeries(DataSet):
 
     @classmethod
     def from_inventory(cls, peak_inventory, type):
-        filedir = os.getcwd()
+        """filedir = os.getcwd()
         if type.startswith('Hc'):
             subdir = 'extracted_Hc'
         elif type == 'Ic':
             subdir = 'extracted_peaks'
-        filedir = os.path.join(filedir, subdir)
+        filedir = os.path.join(filedir, subdir)"""
         try:
             temp = ['' for idx in peak_inventory.inventory.index]
             peak_inventory.inventory.insert(len(peak_inventory.inventory.columns), 'data_set', temp)
         except ValueError:
             pass
         for idx in peak_inventory.inventory.index:
-            peak_inventory.inventory.loc[idx,'data_set'] = DataSet.from_filepath(os.path.join(filedir, peak_inventory.inventory.loc[idx, 'filedir']))
+            peak_inventory.inventory.loc[idx,'data_set'] = DataSet.from_filepath(peak_inventory.inventory.loc[idx, 'filedir'])
         return cls(peak_inventory.inventory, type)
 
     def get_peaks(self, count):
@@ -161,18 +161,18 @@ class PeakSeries(DataSet):
             else:
                 self.ignores.append(True)
 
-    def plot_cxy(self, row, ignore=False):
+    def plot_cxy(self, row, ignore=False, **kwargs):
         if ignore:
             ignore = self.ignores
         else:
             ignore = None
         peaks = self.data_set.loc[row, 'peak']
-        self.fig,ax=peaks.show([0,0],[1,3],ls='',marker='.',colors=['orange','green'],ignore=ignore)
+        self.fig,ax=peaks.show([0,0],[1,3],ls='',marker='.',colors=['orange','green'],ignore=ignore, **kwargs)
         ax.legend(fontsize=11)
         peaks.set_axis_labels(ax,0,1, ylabel=f"{PeakSeries._label_map['ylabel'][self.type]}")
         return self.fig, ax
 
-    def plot_eff(self, row, ignore=False):
+    def plot_eff(self, row, ignore=False, **kwargs):
         if ignore:
             ignore = self.ignores
         else:
@@ -234,14 +234,14 @@ class PeakSeries(DataSet):
         rows = self._rows_from_leads(datatype, leads)
         if labels:
             self.create_labels(['source', 'measure'],self.ds.index,infoprefix=['I','V'])
-        self.fig, ax = self._uni_plot(rows, 4, **kwargs)
+        self.fig, ax = self._uni_plot(rows, 4, plottype='iv', **kwargs)
         self.set_axis_labels(ax,rows[-1],0,4, ylabel='\mathrm{efficiency}',yunit='\%')
         return self.fig, ax
     
     def _uni_plot(self, rows, col, **kwargs):
         self.aligned_rescale(rows, 0)
         self.aligned_rescale(rows, col)
-        self.set_colors(len(rows))
+        self.create_colors(rows)
         self.fig, ax =self.shows(rows, 0, col, ls='', markers=PeakSeries._markers, **kwargs)
         self.show_legend(ax, handlelength=0.2)
         return self.fig, ax
@@ -353,10 +353,14 @@ class PeakSeries(DataSet):
             else:
                 ppeakdata = peakdata.loc[peakdata.iloc[:,coly]>0]
                 npeakdata = peakdata.loc[peakdata.iloc[:,coly]<0]
-                pmaxidx = ppeakdata.loc[:,'prominences (a.u.)'].abs().idxmax()
-                nmaxidx = npeakdata.loc[:,'prominences (a.u.)'].abs().idxmax()
-                pyy.append(peakdata.iloc[pmaxidx,coly])
-                nyy.append(peakdata.iloc[nmaxidx,coly])
+                try:
+                    pmaxidx = ppeakdata.loc[:,'prominences (a.u.)'].abs().idxmax()
+                    nmaxidx = npeakdata.loc[:,'prominences (a.u.)'].abs().idxmax()
+                    pyy.append(peakdata.iloc[pmaxidx,coly])
+                    nyy.append(peakdata.iloc[nmaxidx,coly])
+                except ValueError:
+                    pyy.append(0)
+                    nyy.append(0)
                 #print(ppeakdata)
                 #print(tempdata.ds.loc[idx, tempdata.base], pmaxpeakdata)
                 #print(str(count)+': '+str(tempdata.ds.loc[idx, tempdata.base])+' has unexpected critical points!')

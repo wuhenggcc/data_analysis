@@ -1,5 +1,6 @@
 import os
 import numpy as np
+import pandas as pd
 import matplotlib as mpl
 import matplotlib.pyplot as plt
 import matplotlib.colors as mc
@@ -55,6 +56,8 @@ def make_colors(colormap, nums):
 def check_iter(items):
 	if isinstance(items, str):
 		return [items]
+	if isinstance(items, pd.Series):
+		return items.to_list()
 	else:
 		try:
 			iter(items)
@@ -97,4 +100,30 @@ def modify_cmap(cmap, cmin, cmax):
 	"""
 	maked_cmap = cmx.get_cmap(cmap, 512)
 	clmap = ListedColormap(maked_cmap(np.linspace(cmin, cmax, 512)))
-	return clmap	
+	return clmap
+
+def check_fig_ax(**kwargs):
+	fig = kwargs.get('fig')
+	ax = kwargs.get('ax')
+	if fig is None:
+		if ax is None:
+			fig, ax = plt.subplots()
+			fig.set_size_inches(5,5)
+		else:
+			raise KeyError(r"ax should be provided!")
+	else:
+		if ax is None:
+			raise KeyError(r"fig should be provided!")
+		else:
+			kwargs.pop('fig')
+			kwargs.pop('ax')
+	return fig, ax, kwargs
+
+def check_colors_labels(**kwargs):
+	colors = kwargs.get('colors')
+	labels = kwargs.get('labels')
+	if colors is not None:
+		kwargs.pop('colors')
+	if labels is not None:
+		kwargs.pop('labels')
+	return colors, labels, kwargs

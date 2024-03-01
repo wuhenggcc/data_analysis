@@ -5,5 +5,5 @@ from .general_data_functions import (
 
 from .general_plot_functions import (
     axes_default, make_colors, check_iter,
-    make_cmap
+    make_cmap, check_fig_ax, check_colors_labels,
 )

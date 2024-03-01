@@ -25,6 +25,7 @@ class MappingData(AbDataSeries):
         self._clmap = cm.get_cmap('hot', 512)
         self._cmax = 10
         self._cmin = 0
+        self.dvdi=False
     
     def init_from_inventory(self):
         self.sort(self.base)
@@ -133,7 +134,7 @@ class MappingData(AbDataSeries):
         new_z = np.asarray([self.data_set.loc[idx, self.data_key].data.iloc[:,coldv] for idx in self.data_set.index])
         print(new_x.size, new_y.size, new_z.size)
         self.fig, ax = plt.subplots()
-        lc = ax.pcolormesh(new_x, new_y, new_z.T, cmap=self._clmap)
+        lc = ax.pcolormesh(new_x, new_y, new_z.T, cmap=self._clmap, **kwargs)
         lc.set_clim(self._cmin, self._cmax)
         axcb = self.fig.colorbar(lc, ax=ax)
         cbunit = self.data_set.loc[0, self.data_key].columns.loc[coldv, 'unit'].latex
@@ -172,7 +173,7 @@ class MappingData(AbDataSeries):
             new_zz = new_zz[np.newaxis,:]
             new_yy = self._create_corners(self.data_set.loc[idx, self.data_key].data.iloc[:,colc].to_numpy())
             new_yy = np.repeat(new_yy[np.newaxis, :], 2, axis=0)
-            lc = ax.pcolormesh(new_xx, new_yy, new_zz, cmap=self._clmap)
+            lc = ax.pcolormesh(new_xx, new_yy, new_zz, cmap=self._clmap, **kwargs)
             lc.set_clim(self._cmin, self._cmax)
         axcb = self.fig.colorbar(lc, ax=ax)
         cbunit = self.data_set.loc[0, self.data_key].columns.loc[coldv, 'unit'].latex
@@ -322,7 +323,7 @@ class MappingData(AbDataSeries):
 
     ### For using all the methods in PeakFInder class
     def init_peak_finder(self, dvdi=False):
-        self.peak_finder = PeakFinder(self, self.measure, dvdi)
+        self.peak_finder = PeakFinder(self, dvdi)
     
     def auto_plot(self, picpath=None, suffix=None):
         self.init_from_inventory()
@@ -353,8 +354,10 @@ class MappingData(AbDataSeries):
             if measure == '':
                 continue
             self.measure = measure
+            print(self.measure)
             self.init_mapping()
             self.init_peak_finder()
+            #print(self.peak_finder.measure)
             self.peak_finder.set_prominence(prominence)
             self.peak_finder.extract_peaks()
             self.peak_finder.examine_peaks()

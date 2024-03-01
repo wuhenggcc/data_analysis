@@ -130,7 +130,7 @@ class PhysVar():
     @classmethod
     def from_unit(cls, unit_str):
         if unit_str in PhysVar._var_map['unit'].values:
-            temp_idx = PhysVar._var_map.loc[PhysVar._var_map['unit']==unit_str].index.item()
+            temp_idx = PhysVar._var_map.loc[PhysVar._var_map['unit']==unit_str].index[0].item()
             #print(temp_idx)
             return cls(temp_idx)
         else:
@@ -169,6 +169,9 @@ class PhysVar():
             return PhysVar.from_var('resistance')
         else:
             raise TypeError('Unsupported physical unit calculation!')
+    
+    def __repr__(self) -> str:
+        return self._var
 
 class PhysUnit():
     """

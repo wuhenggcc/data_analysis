@@ -41,7 +41,7 @@ class PeakInventory():
         inventory = PeakInventory._init_empty_inventory(len(os.listdir(filedir)))
         #return inventory
         for idx, subdir in enumerate(os.listdir(filedir)):
-            inventory.loc[idx, 'filedir'] = subdir
+            inventory.loc[idx, 'filedir'] = os.path.relpath(os.path.join(filedir, subdir))
             inventory.loc[idx, 'type'] = subdir.split('_')[0]
             if 'IVT' in subdir:
                 inventory.loc[idx, 'subtype']='IVT'
@@ -56,15 +56,6 @@ class PeakInventory():
                 inventory.loc[idx, 'field']=0
             else:
                 inventory.loc[idx, 'subtype']='IVH'
-            """for file in os.listdir(os.path.join(filedir, subdir)):
-                if file.endswith('.dat'):
-                    for key in inventory.keys():
-                        if key == 'filedir':
-                            inventory[key].append(root)
-                        elif key == 'filedir':
-                            inventory[key].append(file[:-4])
-                        else:
-                            inventory[key].append('')"""
         return cls(inventory, type)
     
     @classmethod

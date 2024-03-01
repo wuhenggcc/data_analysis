@@ -5,25 +5,15 @@ from data_analysis.basic import RawData, AbDataSeries
 from data_analysis.general import check_iter
 
 class RHSeries(AbDataSeries):
-    """
-    1. extract_infos()
-    2. set_columns()
-    3. auto_miscs()
-    4. plot curves.
-    """
-
     def __init__(self, data_set, base, metadata=None) -> None:
         #print('init iv')
         AbDataSeries.__init__(self, data_set, base, metadata)
         #print(self.meta)
         self._SH=False
-    
-    @property
-    def info(self):
-        columns = ['filename', 'type', 'subtype', 'temperature', 'field', 'source',
-                'measure_1', 'measure_2', 'measure_3', 'idx_temperature',
-                'idx_field', 'idx_source', 'idx_measure_1', 'idx_measure_2', 'idx_measure_3']
-        return self.data_set.loc[:,columns]
+        self._info_columns = ['filename', 'subtype', 'temperature', 'current',
+                            'source', 'measure_1','measure_2',
+                            'idx_temperature', 'idx_field', 'idx_measure_1',
+                            'idx_measure_2', 'label']
 
     @property
     def SH(self):
@@ -54,7 +44,9 @@ class RHSeries(AbDataSeries):
         self.ds.loc[self.ds['field']>0,'fdir']='up'
         self.ds.loc[self.ds['field']<0,'fdir']='down'
         ### generate labels and rescale
+        self._info_columns.append('fdir')
         self.auto_miscs()
+        self._show_sources_measures()
 
     def extract_infos(self, base=True, field=True, fdir=True, get_idx=True):
         if base:
@@ -95,6 +87,8 @@ class RHSeries(AbDataSeries):
                     self.ds.loc[idx, f'idx_res_{count}'] = temp.loc[:,'short'].loc[temp.loc[:,'short']=='res_FHX_'+label].index.item()
                 except ValueError:
                     pass
+        self._info_columns.append('idx_res_1')
+        self._info_columns.append('idx_res_2')
 
     def plot_all(self, fdir, picname_prefix=None):
         """pic = 'up' or 'down'
@@ -114,6 +108,7 @@ class RHSeries(AbDataSeries):
                     rows.append(idx)
                     xcols.append(self.ds.loc[idx,'idx_field'])
                     ycols.append(self.ds.loc[idx, f'idx_res_{count}'])
+        self.create_colors(rows)
         fig, ax = self.shows_array(rows, xcols, ycols)
         ax.legend()
         if picname_prefix is not None:
@@ -175,7 +170,7 @@ class RHSeries(AbDataSeries):
         if examine:
             self.examine_rn(row)
     
-    def extract_hc(self, rn=None, examine=True, method='pick'):
+    def extract_hc(self, rn=None, examine=True, ratio=0.5, method='pick'):
         """
         Can only use this method after extract_rn()\n
         method parameters: 
@@ -185,7 +180,7 @@ class RHSeries(AbDataSeries):
         hcp = []
         hcn = []
         if rn is None:
-            rn = self.rn/2
+            rn = self.rn*ratio
         for idx in self.ds.index:
             colf = self.ds.loc[idx, 'idx_field']
             colfh = self._search_measure(idx)[2]
@@ -205,7 +200,7 @@ class RHSeries(AbDataSeries):
         #print(hcp, hcn)
         if examine:
             indices = self.ds.loc[self.ds['fdir']=='up'].index
-            self.set_colors(nums=indices.shape[0])
+            self.create_colors(rows=indices)
             fig,ax=self.shows(indices, colf, colfh)
             for idx in indices:
                 tempdata = self.ds.loc[idx, self.data_key].data
@@ -269,8 +264,15 @@ class RHSeries(AbDataSeries):
                 self.plot_fhsh(temp+f'{extra_info}')
                 self.plot_shxy(temp+f'{extra_info}')
 
-    def auto_hcs(self, rn_row=None, rn_field=None):
+    def auto_hcs(self, rn_row=None, rn_field=None, ratio=None, suffix=None):
         self.init_from_inventory()
+        self._show_sources_measures()
+        if ratio is None:
+            ratio = 0.5
+        if suffix is None:
+            suffix = '_'+str(ratio)
+        else:
+            suffix = '_'+suffix
         for measure in self.measures:
             if measure == '':
                 continue
@@ -281,9 +283,9 @@ class RHSeries(AbDataSeries):
                 rn_field = 1
             self.extract_rn(rn_row, rn_field)
             self.examine_rn(0)
-            self.extract_hc()
+            self.extract_hc(ratio=ratio)
             extra_info = self._get_extra_info()
-            subpath = f'I{self.source}_V{self.measure}'+f'{extra_info}'
+            subpath = f'I{self.source}_V{self.measure}'+f'{extra_info}'+suffix
             self.export_hcs(subpath)
 
     def _get_extra_info(self):
@@ -342,19 +344,49 @@ class RHSeries(AbDataSeries):
         for row in rows:
             colxs.append(self.ds.loc[row, 'idx_field'])
             colys.append(self._search_measure(row)[2])
-        self.fig, ax = self.shows_array(rows, colxs, colys, **kwargs)
+        self.fig, ax = self.shows_array(rows, colxs, colys, colors=['darkorange','green'], **kwargs)
         self.show_legend(ax)
         return self.fig, ax
     
-    def plot_single_row(self, row, **kwargs):
+    def plot_single_row(self, row, datatype='res', **kwargs):
         colys = []
         for count in range(1,4):
-            tempcoly = self.data_set.loc[row, f'idx_res_{count}']
-            if tempcoly != '':
-                colys.append(tempcoly)
+            try:
+                tempcoly = self.data_set.loc[row, f'idx_{datatype}_{count}']
+                if tempcoly != '':
+                    colys.append(tempcoly)
+            except KeyError:
+                pass
         self.batch_set(row, 'gen_label', colys, prefix='I'+self.data_set.loc[row, 'source']+'_R')
         colxs = [self.data_set.loc[row, 'idx_field'] for coly in colys]
-        self.fig, ax=self.show(row, colxs, colys, **kwargs)
+        self.fig, ax=self.show(row, colxs, colys, colors=['darkorange','green'], **kwargs)
         self.show_legend(ax)
         return self.fig, ax
 
+    def norm_datas(self, rows=None, normfield=None):
+        """
+        normalize data based on self.measure and target field
+        """
+        if rows is None:
+            rows = self.data_set.index
+        else:
+            rows = check_iter(rows)
+        if normfield is None:
+            normfield = 0
+        for row in rows:
+            count = self._search_measure(row)[0]
+            tempdata = self.data_set.loc[row, self.data_key]
+            idx_field = self.data_set.loc[row, 'idx_field']
+            if normfield == 'max':
+                normfield = tempdata.data.iloc[:,idx_field].max()
+                normfieldidx = tempdata.data.iloc[:,idx_field].idxmax()
+            elif normfield == 'min':
+                normfield = tempdata.data.iloc[:,idx_field].min()
+                normfieldidx = tempdata.data.iloc[:,idx_field].idxmax()
+            elif isinstance(normfield, int|float):
+                tempfielderror = (tempdata.data.iloc[:,idx_field]-normfield).abs()
+                normfieldidx = tempfielderror.idxmin()
+            else:
+                raise ValueError(r"Can't normalize target on target field!")
+            normvalue = tempdata.data.iloc[normfieldidx, self.data_set.loc[row,f'idx_measure_{count}']].mean()
+            super().norm_datas(row, f'idx_measure_{count}', normvalue=normvalue)

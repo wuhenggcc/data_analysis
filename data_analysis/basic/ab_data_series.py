@@ -27,7 +27,7 @@ class AbDataSeries(DataSet, ABC):
         DataSet.__init__(self, data_set, metadata)
         #print('init ab done')
         self._meta['base'] = base
-        #self._check_base()
+        self._check_base()
         temppicpath=os.getcwd()
         self._picpath = os.path.join(temppicpath, 'temppics')
     
@@ -36,7 +36,7 @@ class AbDataSeries(DataSet, ABC):
             raise KeyError(f"The base can only be one among the {AbDataSeries._base_map.keys()}")
 
     @classmethod
-    def from_inventory(cls, data_inventory: pd.DataFrame, base):
+    def from_inventory(cls, data_inventory, base):
         #print("Ab_from_inventory")
         temp = DataSet.from_inventory(data_inventory)
         return cls(temp.data_set, base, temp.meta)
@@ -110,10 +110,8 @@ class AbDataSeries(DataSet, ABC):
         print("The following sources and measures can be used to plot:\n"+
               f"sources: {self.sources}\n"+
               f"measures: {self.measures}")
-        if len(self.sources)==1:
-            self.source = self.sources[0]
-        if len(self.measures)==1:
-            self.measure=self.measures[0]
+        self.source = self.sources[0]
+        self.measure=self.measures[0]
 
     def _check_idx_voltages(self):
         ### check measure indices

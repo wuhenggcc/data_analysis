@@ -9,3 +9,6 @@ from .basic import (
 from .initialization import (
     DataInventory, PeakInventory
 )
+from .general import (
+    make_colors
+)
