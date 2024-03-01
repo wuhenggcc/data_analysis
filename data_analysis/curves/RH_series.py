@@ -46,6 +46,7 @@ class RHSeries(AbDataSeries):
         ### generate labels and rescale
         self._info_columns.append('fdir')
         self.auto_miscs()
+        self._show_sources_measures()
 
     def extract_infos(self, base=True, field=True, fdir=True, get_idx=True):
         if base:
@@ -347,22 +348,45 @@ class RHSeries(AbDataSeries):
         self.show_legend(ax)
         return self.fig, ax
     
-    def plot_single_row(self, row, **kwargs):
+    def plot_single_row(self, row, datatype='res', **kwargs):
         colys = []
         for count in range(1,4):
-            tempcoly = self.data_set.loc[row, f'idx_res_{count}']
-            if tempcoly != '':
-                colys.append(tempcoly)
+            try:
+                tempcoly = self.data_set.loc[row, f'idx_{datatype}_{count}']
+                if tempcoly != '':
+                    colys.append(tempcoly)
+            except KeyError:
+                pass
         self.batch_set(row, 'gen_label', colys, prefix='I'+self.data_set.loc[row, 'source']+'_R')
         colxs = [self.data_set.loc[row, 'idx_field'] for coly in colys]
         self.fig, ax=self.show(row, colxs, colys, colors=['darkorange','green'], **kwargs)
         self.show_legend(ax)
         return self.fig, ax
 
-    def renorm_data(self, coly, normfield=None, normvalue=None):
+    def norm_datas(self, rows=None, normfield=None):
         """
+        normalize data based on self.measure and target field
         """
-        if normvalue is None:
-            self.data.iloc[:,coly] /= self.data.iloc[normidx, coly]
+        if rows is None:
+            rows = self.data_set.index
         else:
-            self.data.iloc[:,coly] /= normvalue
+            rows = check_iter(rows)
+        if normfield is None:
+            normfield = 0
+        for row in rows:
+            count = self._search_measure(row)[0]
+            tempdata = self.data_set.loc[row, self.data_key]
+            idx_field = self.data_set.loc[row, 'idx_field']
+            if normfield == 'max':
+                normfield = tempdata.data.iloc[:,idx_field].max()
+                normfieldidx = tempdata.data.iloc[:,idx_field].idxmax()
+            elif normfield == 'min':
+                normfield = tempdata.data.iloc[:,idx_field].min()
+                normfieldidx = tempdata.data.iloc[:,idx_field].idxmax()
+            elif isinstance(normfield, int|float):
+                tempfielderror = (tempdata.data.iloc[:,idx_field]-normfield).abs()
+                normfieldidx = tempfielderror.idxmin()
+            else:
+                raise ValueError(r"Can't normalize target on target field!")
+            normvalue = tempdata.data.iloc[normfieldidx, self.data_set.loc[row,f'idx_measure_{count}']].mean()
+            super().norm_datas(row, f'idx_measure_{count}', normvalue=normvalue)

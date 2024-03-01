@@ -20,11 +20,11 @@ class PeakFinder():
     5. export_peaks()
     """
 
-    def __init__(self, mapping_data, measure, dvdionly=False) -> None:
+    def __init__(self, mapping_data, dvdionly=False) -> None:
         self.mpdata = mapping_data
         self.dvdionly = dvdionly
         self._check_mpdata()
-        self.init_mapping_data(measure)
+        #self.init_mapping_data(measure)
         self.test_single = True
         self.init_scipy_find_peaks_parameters()
         self.init_linearfit_parameters()

@@ -5,7 +5,9 @@ import matplotlib.font_manager as fm
 import matplotlib.pyplot as plt
 
 from .raw_data import RawData
-from data_analysis.general import (axes_default, check_iter, make_colors)
+from data_analysis.general import (axes_default, check_iter,
+                                make_colors, check_fig_ax,
+                                check_colors_labels)
 from data_analysis.quantity import PhysNum, PhysVar, PhysUnit, Scale
 from data_analysis.initialization import DataInventory
 
@@ -23,7 +25,7 @@ class DataSet():
         self._info_columns = ['filename', 'subtype', 'temperature', 'current',
                             'field', 'source', 'measure_1','measure_2', 'measure_3',
                             'idx_temperature', 'idx_field', 'idx_source', 'idx_measure_1',
-                            'idx_measure_2', 'idx_measure_3', 'label', 'color']
+                            'idx_measure_2', 'idx_measure_3', 'label']
     
     def _init_columns(self):
         colors = make_colors('rainbow', len(self.data_set.index))
@@ -62,7 +64,7 @@ class DataSet():
                 if 'idx' in key:
                     try:
                         data_inventory.loc[idx, key] = int(data_inventory.loc[idx, key])
-                    except ValueError:
+                    except (ValueError, TypeError):
                         pass
                 if key in ['temperature', 'field', 'current']:
                     try:
@@ -271,8 +273,7 @@ class DataSet():
         mask_ol: (default: False)
         ol_threshold: (default: 1e35)
         """
-        self.fig, ax = plt.subplots()
-        self.fig.set_size_inches(5,5)
+        self.fig, ax, kwargs = check_fig_ax(**kwargs)
         if plottype == 'iv':
             ax.axhline(y=0, color='grey', ls='--')
             ax.axvline(x=0, color='grey', ls='--')
@@ -319,20 +320,24 @@ class DataSet():
                 pass
     
     def shows_array(self, rows, xcols, ycols, plottype=None, **kwargs):
-        self.fig, ax = plt.subplots()
-        self.fig.set_size_inches(5,5)
+        self.fig, ax, kwargs = check_fig_ax(**kwargs)
         if plottype == 'iv':
             ax.axhline(y=0, color='grey', ls='--')
             ax.axvline(x=0, color='grey', ls='--')
         rows = check_iter(rows)
         xcols = check_iter(xcols)
         ycols = check_iter(ycols)
-        kwargs = self._check_params(rows, **kwargs)
-        for item in zip(rows, xcols, ycols):
-            if self.data_set.loc[item[0], 'color'] != '':
-                kwargs['color'] = self.data_set.loc[item[0], 'color']
-            if self.data_set.loc[item[0], 'label'] != '':
-                kwargs['label'] = self.data_set.loc[item[0], 'label']
+        #kwargs = self._check_params(rows, **kwargs)
+        colors, labels, kwargs = check_colors_labels(**kwargs)
+        if colors is None:
+            colors = self.data_set.loc[rows, 'color'].tolist()
+        if labels is None:
+            labels = self.data_set.loc[rows, 'label'].tolist()
+        #xshifts, yshifts, kwargs = self._check_xyshifts(rows, **kwargs)
+        for idx, item in enumerate(zip(rows, xcols, ycols)):
+            kwargs['color'] = colors[idx]
+            if labels[idx] != '':
+                kwargs['label'] = labels[idx]
             self.data_set[self.data_key][item[0]].plot_simple(ax, item[1], item[2], **kwargs)
             try:
                 kwargs.pop('color')
@@ -413,6 +418,29 @@ class DataSet():
             self.set_labels(rows, labels)
             kwargs.pop('labels')
         return kwargs
+
+    def _check_xyshifts(self, rows, **kwargs):
+        xshift = kwargs.get('xshift')
+        yshift = kwargs.get('yshift')
+        xshifts = kwargs.get('xshifts')
+        yshifts = kwargs.get('yshifts')
+        if xshift is None:
+            xshift = 0
+        else:
+            kwargs.pop('xshift')
+        if yshift is None:
+            yshift = 0
+        else:
+            kwargs.pop('yshift')
+        if xshifts is not None:
+            kwargs.pop('xshifts')
+        if yshifts is not None:
+            kwargs.pop('yshifts')
+        
+    
+    def _create_shifts(rows, shift):
+        shifts = [shift*idx for idx in range(len(rows))]
+        return shifts
 
     def set_labels(self, rows, labels):
         rows = check_iter(rows)
@@ -612,9 +640,21 @@ class DataSet():
             #print(row, coly)
             self.data_set.loc[row, self.data_key].factor_data(coly, factor)
     
-    def renorm_datas(self, rows, coly, normidx=0, normvalue=None):
+    def norm_datas(self, rows, key, normidx=None, normvalue=None):
+        """
+        key: e.g., 'idx_measure_1'
+        """
+        count = int(key.split('_')[-1])
+        try:
+            self.data_set.insert(len(self.data_set.columns), f'idx_norm_{count}', '')
+        except ValueError:
+            pass
+        if f'idx_norm_{count}' not in self._info_columns:
+            self._info_columns.append(f'idx_norm_{count}')
+        rows = check_iter(rows)
         for row in rows:
-            self.data_set.loc[row, self.data_key].renorm_data(coly, normidx, normvalue)
+            tempcol = self.data_set.loc[row, self.data_key].norm_data(self.data_set.loc[row, key], normidx, normvalue)
+            self.data_set.loc[row, f'idx_norm_{count}']=tempcol
 
     def get(self, **kwargs):
         tempds = self.data_set

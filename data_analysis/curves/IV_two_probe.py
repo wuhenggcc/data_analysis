@@ -84,7 +84,7 @@ class IV2p(DataSet):
         for idx in plt_list.index:
             self.batch_set(plt_list.loc[idx, 'row'],'rescale',plt_list.loc[idx, col], new_scale)
     
-    def plot_range(self, sources):
+    def plot_range(self, sources, **kwargs):
         """
         if the sources parameter has the form of '491' then it will be
         interpreted as a single curve of '49'. If the sources parameter
@@ -113,21 +113,39 @@ class IV2p(DataSet):
             key_list = []
             for position in positions:
                 key_list.append([position, 'idx_src', f'idx_msr', 'source', f'measure'])
-            plt_list = pd.DataFrame([[key_list[idx][0]]+self.maps.loc[key_list[idx][0],key_list[idx][1:]].to_list() for idx in range(len(key_list))],
+            plt_list = pd.DataFrame([[key_list[idx][0]]+self.maps.loc[key_list[idx][0],key_list[idx][1:]].to_list() \
+                                    for idx in range(len(key_list))],
                               columns=['row', 'x', 'y', 'xlabel', 'ylabel'])
-            #return plt_list
+            #print(plt_list)
             plt_list['row'] = plt_list['row'].astype(int)
             plt_list['x'] = plt_list['x'].astype(int)
             plt_list['y'] = plt_list['y'].astype(int)
+
             self._rescale(plt_list, 'x')
             self._rescale(plt_list, 'y')
             plt_list = plt_list.sort_values('xlabel', ignore_index=True)
-            colors = make_colors('rainbow', len(plt_list.index))
-            self.fig,ax=self.show(plt_list.loc[0,'row'], plt_list.loc[0,'x'], plt_list.loc[0,'y'], 'iv', color=colors[0])
-            for idx in range(1, len(plt_list)):
-                self.add_show(ax, plt_list.loc[idx,'row'], plt_list.loc[idx,'x'], plt_list.loc[idx,'y'], color=colors[idx])
+            self._check_colors_labels(plt_list, **kwargs)
+            #print(plt_list.loc[:,'colors'])
+            self.fig,ax=self.shows_array(plt_list.loc[:,'row'], plt_list.loc[:,'x'],\
+                                        plt_list.loc[:,'y'], 'iv', colors=plt_list.loc[:,'colors'],\
+                                        labels=plt_list.loc[:,'labels'], **kwargs)
             self.show_legend(ax)
-            return self.fig,ax
+            return self.fig, ax
+
+    def _check_colors_labels(self, plt_list, **kwargs):
+        colors = kwargs.get('colors')
+        labels = kwargs.get('labels')
+        if colors is not None:
+            plt_list['colors'] = colors
+            kwargs.pop('colors')
+        else:
+            plt_list['colors'] = make_colors('rainbow', len(plt_list.index))
+        if labels is not None:
+            plt_list['labels'] = labels
+            kwargs.pop('labels')
+        else:
+            plt_list['labels'] = '$I_\mathrm{'+plt_list['xlabel']+'}-V_\mathrm{'+plt_list['ylabel']+'}$'
+        return kwargs
 
     def _search_label(self, label, df=None):
         if df is None:

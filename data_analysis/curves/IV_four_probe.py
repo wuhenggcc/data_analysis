@@ -47,11 +47,13 @@ class IV4p(DataSet):
             for fn_info in fn_infos:
                 if len(fn_info) !=3:
                     continue
-                if 'I' in fn_info:
+                if fn_info.startswith('I'):
+                    if fn_info.startswith('IV'):
+                        continue
                     self._maps['source'].append(fn_info[1:])
                     pos = self._search_column(idx, ['set', 'curr', fn_info[1:]])
                     self._maps[f'idx_src'].append(pos)
-                if 'V' in fn_info:
+                if fn_info.startswith('V'):
                     self._maps[f'measure_{measure_count}'].append(fn_info[1:])
                     pos = self._search_column(idx, ['meas_volt', fn_info[1:]])
                     self._maps[f'idx_msr_{measure_count}'].append(pos)
@@ -60,6 +62,7 @@ class IV4p(DataSet):
                 self._maps[f'measure_{measure_count}'].append('')
                 self._maps[f'idx_msr_{measure_count}'].append('')
                 measure_count += 1
+        #print(self._maps)
         self._maps = pd.DataFrame(self._maps, index=indexes)
         if not self._check_consistence():
             print("There seems exist inconsistence between label in filenames "+
@@ -103,7 +106,7 @@ class IV4p(DataSet):
         for idx in plt_list.index:
             self.batch_set(plt_list.loc[idx, 'row'],'rescale',plt_list.loc[idx, col], new_scale)
         
-    def plot_source(self, sources, measures=None):
+    def plot_source(self, sources, measures=None, **kwargs):
         positions = []
         sources = check_iter(sources)
         for source in sources:
@@ -150,14 +153,14 @@ class IV4p(DataSet):
             self.aligned_rescale(plt_list.loc[:,'row'], plt_list.loc[:,'x'])
             self.aligned_rescale(plt_list.loc[:,'row'], plt_list.loc[:,'y'])
             colors = make_colors('rainbow', len(plt_list.index))
-            #self.fig, ax = self.shows_array(plt_list.loc[:,'row'].tolist(), plt_list.loc[:,'x'].tolist(), plt_list.loc[:,'y'].tolist(), 'iv', colors=colors)
-            self.fig,ax=self.show(plt_list.loc[0,'row'], plt_list.loc[0,'x'], plt_list.loc[0,'y'], 'iv', color=colors[0])
-            for idx in range(1, len(plt_list)):
-                self.add_show(ax, plt_list.loc[idx,'row'], plt_list.loc[idx,'x'], plt_list.loc[idx,'y'], color=colors[idx])
+            kwargs['colors'] = colors
+            labels = [rf"$I_\mathrm{{{plt_list.loc[idx, 'xlabel']}}}-V_\mathrm{{{plt_list.loc[idx, 'ylabel']}}}$" for idx in plt_list.index]
+            kwargs['labels'] = labels
+            self.fig, ax = self.shows_array(plt_list.loc[:,'row'], plt_list.loc[:,'x'], plt_list.loc[:,'y'], 'iv', **kwargs)
             self.show_legend(ax)
             return self.fig,ax
 
-    def plot_measure(self, measure):
+    def plot_measure(self, measure, **kwargs):
         positions = self._search_label(measure)
         if positions is None:
             raise KeyError(f'Unable to find corresponding data with source: {measure}. Please check the source label again.')
@@ -176,13 +179,18 @@ class IV4p(DataSet):
             self._rescale(plt_list, 'y')
             plt_list = plt_list.sort_values('xlabel', ignore_index=True)
             colors = make_colors('rainbow', len(plt_list.index))
+            kwargs['colors'] = colors
+            labels = [rf"$I_\mathrm{{{plt_list.loc[idx, 'xlabel']}}}-V_\mathrm{{{plt_list.loc[idx, 'ylabel']}}}$" for idx in plt_list.index]
+            kwargs['labels'] = labels
+            self.fig, ax = self.shows_array(plt_list.loc[:,'row'], plt_list.loc[:,'x'], plt_list.loc[:,'y'], 'iv', **kwargs)
+            """colors = make_colors('rainbow', len(plt_list.index))
             self.fig,ax=self.show(plt_list.loc[0,'row'], plt_list.loc[0,'x'], plt_list.loc[0,'y'], 'iv', color=colors[0])
             for idx in range(1, len(plt_list)):
-                self.add_show(ax, plt_list.loc[idx,'row'], plt_list.loc[idx,'x'], plt_list.loc[idx,'y'], color=colors[idx])
+                self.add_show(ax, plt_list.loc[idx,'row'], plt_list.loc[idx,'x'], plt_list.loc[idx,'y'], color=colors[idx])"""
             self.show_legend(ax)
             return self.fig,ax
 
-    def plot_range(self, sources, measures):
+    def plot_range(self, sources, measures, **kwargs):
         positions = self._search_label(sources)
         if positions is None:
             raise KeyError(f'Unable to find corresponding data with source: {sources}. Please check the source label again.')
@@ -215,9 +223,14 @@ class IV4p(DataSet):
                 self._rescale(plt_list, 'y')
                 plt_list = plt_list.sort_values('ylabel', ignore_index=True)
                 colors = make_colors('rainbow', len(plt_list.index))
+                kwargs['colors'] = colors
+                labels = [rf"$I_\mathrm{{{plt_list.loc[idx, 'xlabel']}}}-V_\mathrm{{{plt_list.loc[idx, 'ylabel']}}}$" for idx in plt_list.index]
+                kwargs['labels'] = labels
+                self.fig, ax = self.shows_array(plt_list.loc[:,'row'], plt_list.loc[:,'x'], plt_list.loc[:,'y'], 'iv', **kwargs)
+                """colors = make_colors('rainbow', len(plt_list.index))
                 self.fig,ax=self.show(plt_list.loc[0,'row'], plt_list.loc[0,'x'], plt_list.loc[0,'y'], 'iv', color=colors[0])
                 for idx in range(1, len(plt_list)):
-                    self.add_show(ax, plt_list.loc[idx,'row'], plt_list.loc[idx,'x'], plt_list.loc[idx,'y'], color=colors[idx])
+                    self.add_show(ax, plt_list.loc[idx,'row'], plt_list.loc[idx,'x'], plt_list.loc[idx,'y'], color=colors[idx])"""
                 self.show_legend(ax)
                 return self.fig,ax
     
@@ -245,7 +258,7 @@ class IV4p(DataSet):
         pass
     
     def _search_label(self, label, df=None):
-        print(label)
+        #print(label)
         if df is None:
             df = self.maps
         if (df.isin([label])).any().any():

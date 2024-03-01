@@ -4,7 +4,7 @@ import matplotlib.pyplot as plt
 import matplotlib.font_manager as fm
 import os
 
-from data_analysis.general import (axes_default, check_iter, linear_fit, read_data)
+from data_analysis.general import (axes_default, check_iter, linear_fit, read_data, check_fig_ax)
 from data_analysis.quantity import PhysNum, PhysVar, PhysUnit, Scale
 
 class RawData():
@@ -145,8 +145,7 @@ class RawData():
         if len(xcols) != len(ycols):
             raise ValueError(f"x ({len(xcols)}) have different shape with y ({len(ycols)}).")
         kwargs = self._check_params(ycols, **kwargs)
-        self.fig, ax = plt.subplots()
-        self.fig.set_size_inches(5,5)
+        self.fig, ax, kwargs = check_fig_ax(**kwargs)
         match plottype:
             case 'xy':
                 func = self.plot_xy
@@ -206,6 +205,23 @@ class RawData():
                 self.set_label(item[0], item[1])
             kwargs.pop('labels')
         return kwargs
+    
+    def _check_fig_ax(self, **kwargs):
+        self.fig = kwargs.get('fig')
+        ax = kwargs.get('ax')
+        if self.fig is None:
+            if ax is None:
+                self.fig, ax = plt.subplots()
+                self.fig.set_size_inches(5,5)
+            else:
+                raise KeyError(r"ax should be provided!")
+        else:
+            if ax is None:
+                raise KeyError(r"fig should be provided!")
+            else:
+                kwargs.pop('fig')
+                kwargs.pop('ax')
+        return self.fig, ax, kwargs
 
     def add_twin(self, ax, xcols, ycols, **kwargs):
         ax2 = ax.twinx()
@@ -240,7 +256,8 @@ class RawData():
             kwargs.pop('ignore')
         except KeyError:
             pass
-        ax.plot(xx, yy, **kwargs)
+        xshift, yshift, kwargs = self._check_xyshift(**kwargs)
+        ax.plot(xx+xshift, yy+yshift, **kwargs)
 
     def plot_xy(self, ax, xcol, ycol, **kwargs):
         label = kwargs.get('label')
@@ -473,7 +490,7 @@ class RawData():
             factor = 1.022
         self.data.iloc[:,coly]/=factor
     
-    def renorm_data(self, coly, normidx=None, normvalue=None):
+    def norm_data(self, coly, normidx=None, normvalue=None):
         newkey = 'norm_'+self._columns.loc[coly, 'short'] + ' (%)'
         if normvalue is None:
             self.data[newkey] = self.data.iloc[:,coly]/self.data.iloc[normidx, coly]
@@ -482,3 +499,17 @@ class RawData():
         self.update_columns()
         tempcol = self.columns.loc[self.columns['full']==newkey].index.item()
         self.columns.loc[tempcol, 'variable'] = PhysVar.from_var('Norm')
+        return tempcol
+    
+    def _check_xyshift(self, **kwargs):
+        xshift = kwargs.get('xshift')
+        yshift = kwargs.get('yshift')
+        if xshift is None:
+            xshift = 0
+        else:
+            kwargs.pop('xshift')
+        if yshift is None:
+            yshift = 0
+        else:
+            kwargs.pop('yshift')
+        return xshift, yshift, kwargs
