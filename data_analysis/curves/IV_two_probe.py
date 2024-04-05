@@ -102,6 +102,7 @@ class IV2p(DataSet):
             elif len(source)==2:
                 keys += self._expand_label(source)
         positions = []
+        #print(keys)
         for key in keys:
             is_string_present = self.maps.isin([key]).any().any()
             if is_string_present:
@@ -126,9 +127,14 @@ class IV2p(DataSet):
             plt_list = plt_list.sort_values('xlabel', ignore_index=True)
             self._check_colors_labels(plt_list, **kwargs)
             #print(plt_list.loc[:,'colors'])
+            labels = kwargs.get('labels')
+            if labels is None:
+                kwargs['labels'] = plt_list.loc[:,'labels']
+            colors = kwargs.get('colors')
+            if colors is None:
+                kwargs['colors'] = plt_list.loc[:,'colors']
             self.fig,ax=self.shows_array(plt_list.loc[:,'row'], plt_list.loc[:,'x'],\
-                                        plt_list.loc[:,'y'], 'iv', colors=plt_list.loc[:,'colors'],\
-                                        labels=plt_list.loc[:,'labels'], **kwargs)
+                                        plt_list.loc[:,'y'], 'iv', **kwargs)
             self.show_legend(ax)
             return self.fig, ax
 
@@ -158,9 +164,14 @@ class IV2p(DataSet):
             return None
 
     def _expand_label(self, label):
-        ref_strings = '123456789abcdefghijklmnopqrstuvwxyz'
-        start_idx = ref_strings.index(label[0])
-        end_idx = ref_strings.index(label[1])
+        try:
+            ref_strings = '123456789abcdefghijklmnopqrstuvwxyz'
+            start_idx = ref_strings.index(label[0])
+            end_idx = ref_strings.index(label[1])
+        except ValueError:
+            ref_strings = '123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ'
+            start_idx = ref_strings.index(label[0])
+            end_idx = ref_strings.index(label[1])
         labels = []
         for idx in range(start_idx, end_idx):
             labels.append(ref_strings[idx:idx+2])

@@ -72,6 +72,7 @@ class IVSeries(AbDataSeries):
             self.aligned_rescale(self.ds.index, 'idx_source')
             self.aligned_rescale(self.ds.index, [f'idx_measure_{count}' for count in range(1,4)])
         #print(self.ds.loc[:,'idx_source'])
+        self.create_colors()
         fig,ax = self.shows_array(self.ds.index, self.ds.loc[:,'idx_source'], ycols, plottype='iv')
         self.show_legend(ax)
         if picname is None:

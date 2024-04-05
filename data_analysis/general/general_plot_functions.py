@@ -11,7 +11,7 @@ from matplotlib.ticker import AutoMinorLocator
 mpl.rcParams['pdf.fonttype'] = 42
 
 
-def axes_default(ax, spine_width=None, tick_fs=None, twinx=False, inset=False):
+def axes_default(ax, spine_width=None, tick_fs=None, twinx=False, inset=False, minorlocator=2):
 	if spine_width is None:
 		spine_width = 1
 	if tick_fs is None:
@@ -36,8 +36,8 @@ def axes_default(ax, spine_width=None, tick_fs=None, twinx=False, inset=False):
 		label.set_fontname('Arial')
 		label.set_fontsize(tick_fs)
 	ax.xaxis.set_ticks_position('both')
-	ax.xaxis.set_minor_locator(AutoMinorLocator(5))
-	ax.yaxis.set_minor_locator(AutoMinorLocator(5))
+	ax.xaxis.set_minor_locator(AutoMinorLocator(minorlocator))
+	ax.yaxis.set_minor_locator(AutoMinorLocator(minorlocator))
 	if not twinx:
 		ax.yaxis.set_ticks_position('both')
 	ax.tick_params(axis='both',direction='in', length=major_ticker_length, width=major_ticker_width)

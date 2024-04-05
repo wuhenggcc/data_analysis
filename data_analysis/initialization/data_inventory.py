@@ -242,8 +242,8 @@ class DataInventory():
             if not os.path.exists(filedir):
                 os.makedirs(filedir)
         filepath = os.path.join(filedir, 'data_inventory.json')
-        if os.path.exists(filepath):
-            raise FileExistsError("Data inventory file already exists, can't override it.")
+        """if os.path.exists(filepath):
+            raise FileExistsError("Data inventory file already exists, can't override it.")"""
         self.inventory.astype(str)
         self.inventory.astype(str).to_json(filepath, orient='records',lines=True)
     

@@ -15,6 +15,7 @@ class PeakInventory():
     def _init_empty_inventory(length):
         inventory = {}
         inventory['filedir'] = ['' for idx in range(length)]
+        inventory['filename'] = ['' for idx in range(length)]
         inventory['type'] = ['' for idx in range(length)]
         inventory['subtype'] = ['' for idx in range(length)]
         inventory['temperature'] = ['' for idx in range(length)]
@@ -42,6 +43,7 @@ class PeakInventory():
         #return inventory
         for idx, subdir in enumerate(os.listdir(filedir)):
             inventory.loc[idx, 'filedir'] = os.path.relpath(os.path.join(filedir, subdir))
+            inventory.loc[idx, 'filename'] = os.path.relpath(subdir)
             inventory.loc[idx, 'type'] = subdir.split('_')[0]
             if 'IVT' in subdir:
                 inventory.loc[idx, 'subtype']='IVT'

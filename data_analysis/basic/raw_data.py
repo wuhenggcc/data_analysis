@@ -224,9 +224,14 @@ class RawData():
         return self.fig, ax, kwargs
 
     def add_twin(self, ax, xcols, ycols, **kwargs):
+        ycols = check_iter(ycols)
         ax2 = ax.twinx()
         self.add_show(ax2, xcols, ycols, **kwargs)
         axes_default(ax2, twinx=True)
+        twinylabel = self._columns.loc[ycols[-1], 'variable'].abvar
+        twinyunit = self._columns.loc[ycols[-1], 'unit'].latex
+        twinylabel = "$%s\ \mathrm{(%s)}$" % (twinylabel, twinyunit)
+        ax2.set_ylabel(twinylabel, fontsize=15)
         return ax2
     
     def plot_simple(self, ax, xcol, ycol, **kwargs):
@@ -266,7 +271,7 @@ class RawData():
                 label = self._columns.loc[ycol, 'label']
             except KeyError:
                 label = None
-        kwargs['label']=label
+            kwargs['label']=label
         self.plot_simple(ax, xcol, ycol, **kwargs)
         xlabel=kwargs.get('xlabel')
         ylabel=kwargs.get('ylabel')

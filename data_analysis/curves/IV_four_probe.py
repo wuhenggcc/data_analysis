@@ -148,7 +148,7 @@ class IV4p(DataSet):
             #self._rescale(plt_list, 'x')
             #self._rescale(plt_list, 'y')
             plt_list = plt_list.sort_values('ylabel', ignore_index=True)
-            #print(plt_list)
+            print(plt_list)
             #print(plt_list.dtypes)
             self.aligned_rescale(plt_list.loc[:,'row'], plt_list.loc[:,'x'])
             self.aligned_rescale(plt_list.loc[:,'row'], plt_list.loc[:,'y'])
@@ -178,10 +178,14 @@ class IV4p(DataSet):
             self._rescale(plt_list, 'x')
             self._rescale(plt_list, 'y')
             plt_list = plt_list.sort_values('xlabel', ignore_index=True)
-            colors = make_colors('rainbow', len(plt_list.index))
-            kwargs['colors'] = colors
-            labels = [rf"$I_\mathrm{{{plt_list.loc[idx, 'xlabel']}}}-V_\mathrm{{{plt_list.loc[idx, 'ylabel']}}}$" for idx in plt_list.index]
-            kwargs['labels'] = labels
+            colors = kwargs.get('colors')
+            if colors is None:
+                colors = make_colors('rainbow', len(plt_list.index))
+                kwargs['colors'] = colors
+            labels = kwargs.get('labels')
+            if labels is None:
+                labels = [rf"$I_\mathrm{{{plt_list.loc[idx, 'xlabel']}}}-V_\mathrm{{{plt_list.loc[idx, 'ylabel']}}}$" for idx in plt_list.index]
+                kwargs['labels'] = labels
             self.fig, ax = self.shows_array(plt_list.loc[:,'row'], plt_list.loc[:,'x'], plt_list.loc[:,'y'], 'iv', **kwargs)
             """colors = make_colors('rainbow', len(plt_list.index))
             self.fig,ax=self.show(plt_list.loc[0,'row'], plt_list.loc[0,'x'], plt_list.loc[0,'y'], 'iv', color=colors[0])
@@ -269,9 +273,14 @@ class IV4p(DataSet):
             return []
 
     def _expand_label(self, label):
-        ref_strings = '123456789abcdefghijklmnopqrstuvwxyz'
-        start_idx = ref_strings.index(label[0])
-        end_idx = ref_strings.index(label[1])
+        try:
+            ref_strings = '123456789abcdefghijklmnopqrstuvwxyz'
+            start_idx = ref_strings.index(label[0])
+            end_idx = ref_strings.index(label[1])
+        except ValueError:
+            ref_strings = '123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ'
+            start_idx = ref_strings.index(label[0])
+            end_idx = ref_strings.index(label[1])
         labels = []
         for idx in range(start_idx, end_idx):
             labels.append(ref_strings[idx:idx+2])
