@@ -182,7 +182,7 @@ class PeakSeries(DataSet):
         self.batch_set(row, 'auto_scale', 0)
         peaks = self.data_set.loc[row, 'peak']
         self.fig,ax=peaks.show(0,4,'iv',ls='',marker='.',ignore=ignore)
-        peaks.set_axis_labels(ax,0,4, ylabel='\mathrm{efficiency}',yunit='\%')
+        peaks.set_axis_labels(ax,0,4, ylabel='\eta',yunit='\%')
         return self.fig,ax
 
     def save_fig(self, filepath, filename, fig_type=None):
@@ -238,7 +238,7 @@ class PeakSeries(DataSet):
         if autolabels:
             self.create_labels(['source', 'measure'],self.ds.index,infoprefix=['I','V'])
         self.fig, ax = self._uni_plot(rows, 4, plottype='iv', **kwargs)
-        self.set_axis_labels(ax,rows[-1],0,4, ylabel='\mathrm{efficiency}',yunit='\%')
+        self.set_axis_labels(ax,rows[-1],0,4, ylabel='\eta',yunit='\%')
         self.show_legend(ax, handlelength=0.5, frameon=True)
         return self.fig, ax
     
@@ -361,12 +361,15 @@ class PeakSeries(DataSet):
             else:
                 ppeakdata = peakdata.loc[peakdata.iloc[:,coly]>0]
                 npeakdata = peakdata.loc[peakdata.iloc[:,coly]<0]
+                #print(ppeakdata, npeakdata)
                 try:
-                    pmaxidx = ppeakdata.loc[ppeakdata,'prominences (a.u.)'].abs().idxmax()
-                    nmaxidx = npeakdata.loc[npeakdata,'prominences (a.u.)'].abs().idxmax()
+                    pmaxidx = ppeakdata.loc[:,'prominences (a.u.)'].abs().idxmax()
+                    nmaxidx = npeakdata.loc[:,'prominences (a.u.)'].abs().idxmax()
+                    #print(pmaxidx, nmaxidx)
                     pyy.append(peakdata.iloc[pmaxidx,coly])
                     nyy.append(peakdata.iloc[nmaxidx,coly])
-                except ValueError:
+                except ValueError as e:
+                    print(idx, e)
                     pyy.append(np.nan)
                     nyy.append(np.nan)
                 #print(ppeakdata)

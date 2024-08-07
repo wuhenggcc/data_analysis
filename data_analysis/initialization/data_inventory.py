@@ -288,3 +288,10 @@ class DataInventory():
     def drop(self, rows):
         rows = check_iter(rows)
         return DataInventory(self.inventory.drop(rows))
+    
+    def select(self, rows):
+        rows = check_iter(rows)
+        return DataInventory(self.inventory.loc[rows,:])
+    
+    def __repr__(self) -> str:
+        return "DataInventory Instance"

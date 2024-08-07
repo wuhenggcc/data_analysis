@@ -109,9 +109,10 @@ class IV4p(DataSet):
     def plot_source(self, sources, measures=None, **kwargs):
         positions = []
         sources = check_iter(sources)
+        #print(sources)
         for source in sources:
-            positions.extend(self._search_label(source))
-        #print(positions)
+            positions.extend(self._search_label(source, self.maps.loc[:,['source','idx_src']]))
+        print(positions)
         if positions is None:
             raise KeyError(f'Unable to find corresponding data with source: {source}. Please check the source label again.')
         else:
@@ -169,9 +170,10 @@ class IV4p(DataSet):
             for position in positions:
                 count = self.maps.columns[position[1]].split('_')[-1]
                 key_list.append([position[0], 'idx_src', f'idx_msr_{count}', 'source', f'measure_{count}'])
+                #print(key_list)
             plt_list = pd.DataFrame([[key_list[idx][0]]+self.maps.loc[key_list[idx][0],key_list[idx][1:]].to_list() for idx in range(len(key_list))],
                               columns=['row', 'x', 'y', 'xlabel', 'ylabel'])
-            #return plt_list
+            #print(plt_list)
             plt_list['row'] = plt_list['row'].astype(int)
             plt_list['x'] = plt_list['x'].astype(int)
             plt_list['y'] = plt_list['y'].astype(int)

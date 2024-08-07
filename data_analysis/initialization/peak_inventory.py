@@ -187,3 +187,14 @@ class PeakInventory():
             if key in self.inventory.columns:
                 tempinventory = tempinventory.loc[tempinventory[key]==value]
         return PeakInventory(tempinventory, self.type)
+    
+    def drop(self, rows):
+        rows = check_iter(rows)
+        return PeakInventory(self.inventory.drop(rows), self.type)
+    
+    def select(self, rows):
+        rows = check_iter(rows)
+        return PeakInventory(self.inventory.loc[rows,:], self.type)
+    
+    def __repr__(self) -> str:
+        return "PeakInventory Instance"

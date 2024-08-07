@@ -518,3 +518,21 @@ class RawData():
         else:
             kwargs.pop('yshift')
         return xshift, yshift, kwargs
+
+    def add_column(self, col, key, unit):
+        self.data.loc[key] = col
+        self.columns.loc[tempcol, 'variable'] = PhysVar.from_var(unit)
+    
+    def dup_column(self, col, key=None):
+        if key is None:
+            key = 'dup_'+self.columns.loc[col,'full']
+        self.data[key] = self.data.iloc[:,col]
+        self.update_columns()
+        return self._search_column_label('dup_'+self.columns.loc[col,'short'])
+    
+    def _search_column_label(self, label):
+        result = self._columns.loc[self._columns['short']==label].index.tolist()
+        if len(result)==1:
+            return result[0]
+        else:
+            raise ValueError(f"Can't find {label} in the columns!")

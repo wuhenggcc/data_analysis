@@ -1,5 +1,6 @@
 import pandas as pd
 import numpy as np
+from scipy.optimize import curve_fit
 
 from data_analysis.general import axes_default, check_iter, make_cmap, make_colors
 from data_analysis.basic import RawData, DataSet
@@ -176,3 +177,30 @@ class IV2p(DataSet):
         for idx in range(start_idx, end_idx):
             labels.append(ref_strings[idx:idx+2])
         return labels
+    
+    def debg(self, rows, xcol, ycols, range, func=None, examine=True, savefig=True, replace=True):
+        rows = check_iter(rows)
+        ycols = check_iter(ycols)
+        if (func == 'linear') or (func is None):
+            fit_func = IV2p._linear
+        else:
+            raise ValueError(r"Only support linear background in current version.")
+        for row in rows:
+            temp = self.ds.loc[row, self.data_key]
+            for ycol in ycols:
+                duped_col = temp.dup_column(ycol)
+                popt, pcov = curve_fit(fit_func, temp.data.iloc[range, xcol], temp.data.iloc[range, ycol])
+                suby = temp.data.iloc[:,xcol]*popt[0]+popt[1]
+                temp.data.iloc[:,duped_col]-=suby
+                if examine:
+                    fig,ax = self.show(row, xcol, ycol,'iv',labels=['original'])
+                    ax.plot(temp.data.iloc[:,xcol], suby, ls=(0,(3,5)), label='background')
+                    self.add_show(ax,row,xcol,duped_col,label='after')
+                    self.show_legend(ax)
+                    if savefig:
+                        self.save_fig('IV2p_debg_process', f'IV2p_debg_IV{self.maps.loc[row,"source"]}')
+                if replace:
+                    self.maps.loc[row,'idx_msr']=duped_col
+
+    def _linear(x, a, b):
+        return a*x+b
