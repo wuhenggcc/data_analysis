@@ -178,13 +178,17 @@ class IV2p(DataSet):
             labels.append(ref_strings[idx:idx+2])
         return labels
     
-    def debg(self, rows, xcol, ycols, range, func=None, examine=True, savefig=True, replace=True):
+    def debg(self, rows, xcol, ycols, range, func=None, examine=True, savefig=True, replace=True, suffix=None):
         rows = check_iter(rows)
         ycols = check_iter(ycols)
         if (func == 'linear') or (func is None):
             fit_func = IV2p._linear
         else:
             raise ValueError(r"Only support linear background in current version.")
+        if suffix is None:
+            suffix = ''
+        else:
+            suffix = '_'+str(suffix)
         for row in rows:
             temp = self.ds.loc[row, self.data_key]
             for ycol in ycols:
@@ -198,7 +202,7 @@ class IV2p(DataSet):
                     self.add_show(ax,row,xcol,duped_col,label='after')
                     self.show_legend(ax)
                     if savefig:
-                        self.save_fig('IV2p_debg_process', f'IV2p_debg_IV{self.maps.loc[row,"source"]}')
+                        self.save_fig(f'IV2p_debg_process{suffix}', f'IV2p_debg_IV{self.maps.loc[row,"source"]}{suffix}')
                 if replace:
                     self.maps.loc[row,'idx_msr']=duped_col
 

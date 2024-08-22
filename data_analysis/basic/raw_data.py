@@ -238,6 +238,10 @@ class RawData():
         mask_ol = kwargs.get('mask_ol')
         ol_threshold = kwargs.get('ol_threshold')
         ignore = kwargs.get('ignore')
+        xmin = kwargs.get('xmin')
+        xmax = kwargs.get('xmax')
+        ymin = kwargs.get('ymin')
+        ymax = kwargs.get('ymax')
         if mask_ol:
             if ol_threshold is None:
                 ol_threshold = 1e35
@@ -261,8 +265,21 @@ class RawData():
             kwargs.pop('ignore')
         except KeyError:
             pass
+        rows = self.data.index
+        if xmin is not None:
+            rows = self._check_limit(xcol, xmin, '>', rows)
+            kwargs.pop('xmin')
+        if xmax is not None:
+            rows = self._check_limit(xcol, xmax, '<', rows)
+            kwargs.pop('xmax')
+        if ymin is not None:
+            rows = self._check_limit(ycol, ymin, '>', rows)
+            kwargs.pop('ymin')
+        if ymax is not None:
+            rows = self._check_limit(ycol, ymax, '<', rows)
+            kwargs.pop('ymax')
         xshift, yshift, kwargs = self._check_xyshift(**kwargs)
-        ax.plot(xx+xshift, yy+yshift, **kwargs)
+        ax.plot(self.data.iloc[rows,xcol]+xshift, self.data.iloc[rows,ycol]+yshift, **kwargs)
 
     def plot_xy(self, ax, xcol, ycol, **kwargs):
         label = kwargs.get('label')
@@ -536,3 +553,18 @@ class RawData():
             return result[0]
         else:
             raise ValueError(f"Can't find {label} in the columns!")
+    
+    def _check_limit(self, col, limit, relation, rows=None):
+        if rows is None:
+            tempdata = self.data
+        else:
+            tempdata = self.data.loc[rows,:]
+        if relation == '>':
+            after_rows = tempdata.loc[tempdata.iloc[:,col]>limit].index
+        elif relation == '<':
+            after_rows = tempdata.loc[tempdata.iloc[:,col]<limit].index
+        else:
+            raise ValueError(f"Unsupported relation: {relation}!")
+        #print(after_rows)
+        return after_rows
+        
