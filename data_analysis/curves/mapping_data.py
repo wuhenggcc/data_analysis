@@ -30,7 +30,8 @@ class MappingData(AbDataSeries):
     def init_from_inventory(self):
         self.sort(self.base)
         self.create_mapping_data()
-        self.cal_diff()
+        if not self.dvdi:
+            self.cal_diff()
         self._show_sources_measures()
 
     @property
@@ -92,7 +93,7 @@ class MappingData(AbDataSeries):
         tempcmax = []
         tempcmin = []
         for idx in self.data_set.index:
-            coly = self._search_measure(idx)[2]
+            coly = self._get_coldv(idx)
             temp = self.data_set.loc[idx, self.data_key].data.iloc[:,coly].max()
             tempcmax.append(temp)
             temp = self.data_set.loc[idx, self.data_key].data.iloc[:,coly].min()
@@ -116,7 +117,10 @@ class MappingData(AbDataSeries):
         for count in range(1,4):
             if self.measure in self.ds.loc[idx, f'measure_{count}']:
                 colv = self.ds.loc[idx, f'idx_measure_{count}']
-                coldv = self.ds.loc[idx, f'idx_diff_{count}']
+                if self.dvdi:
+                    coldv = None
+                else:
+                    coldv = self.ds.loc[idx, f'idx_diff_{count}']
                 break
         return (count, colv, coldv)
 
@@ -163,7 +167,7 @@ class MappingData(AbDataSeries):
         self.fig, ax = plt.subplots()
         for idx in self.data_set.index:
             colc = self.data_set.loc[idx, 'idx_source']
-            coldv = self._search_measure(idx)[2]
+            coldv = self._get_coldv(idx)
             dim = self.data_set.loc[idx, self.data_key].data.iloc[:,colc].size
             x_idx = self.data_set.index.get_loc(idx)
             new_xx = np.repeat([[new_x[x_idx],new_x[x_idx+1]]], dim+1, axis=1).reshape(2,-1)
@@ -261,13 +265,15 @@ class MappingData(AbDataSeries):
         tempmpd = MappingData(tempmpd.data_set)
         return tempmpd
     
-    def plot_each(self, picpath, suffix=None):
+    def plot_each(self, picpath, suffix=None, Ir=False):
         self.init_from_inventory()
         extra_info=self._get_extra_info()
         if suffix is None:
             suffix = ''
         else:
             suffix = '_'+suffix
+        if Ir:
+            self.data_key = 'data'
         for idx in self.data_set.index:
             colvs = []
             counts = []
@@ -304,7 +310,7 @@ class MappingData(AbDataSeries):
             rows = check_iter(rows)
         for idx in rows:
             if keys is None:
-                colys = [self._search_measure(idx)[2]]
+                colys = [self._get_coldv(idx)]
             else:
                 colys = []
                 keys = check_iter(keys)
@@ -343,14 +349,22 @@ class MappingData(AbDataSeries):
             self.init_mapping()
             self.mapping(f'IVmap_I{self.source}_V{self.measure}{extra_info}{suffix}')
     
-    def auto_peak(self, prominence=1, prefix=None, suffix=None):
+    def auto_peak(self, prominence=None, prefix=None, suffix=None):
         if prefix is None:
             prefix = 'IVmap'
         if suffix is None:
             suffix = ''
         else:
             suffix = '_'+str(suffix)
-        for measure in self.measures:
+        self.init_from_inventory()
+        if prominence is None:
+            prominence = [1 for measure in self.measures]
+        else:
+            if isinstance(prominence, int|float):
+                prominence = [prominence for measure in self.measures]
+            else:
+                prominence = check_iter(prominence)
+        for idx, measure in enumerate(self.measures):
             if measure == '':
                 continue
             self.measure = measure
@@ -358,7 +372,7 @@ class MappingData(AbDataSeries):
             self.init_mapping()
             self.init_peak_finder()
             #print(self.peak_finder.measure)
-            self.peak_finder.set_prominence(prominence)
+            self.peak_finder.set_prominence(prominence[idx])
             self.peak_finder.extract_peaks()
             self.peak_finder.examine_peaks()
             extra_info=self._get_extra_info()
@@ -379,4 +393,9 @@ class MappingData(AbDataSeries):
                 result=''
         return result
     
-    
+    def _get_coldv(self, idx):
+        if self.dvdi:
+            coly = self._search_measure(idx)[1]
+        else:
+            coly = self._search_measure(idx)[2]
+        return coly

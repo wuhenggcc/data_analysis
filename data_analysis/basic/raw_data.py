@@ -224,16 +224,25 @@ class RawData():
         return self.fig, ax, kwargs
 
     def add_twin(self, ax, xcols, ycols, **kwargs):
+        ycols = check_iter(ycols)
         ax2 = ax.twinx()
         self.add_show(ax2, xcols, ycols, **kwargs)
         axes_default(ax2, twinx=True)
+        twinylabel = self._columns.loc[ycols[-1], 'variable'].abvar
+        twinyunit = self._columns.loc[ycols[-1], 'unit'].latex
+        twinylabel = "$%s\ \mathrm{(%s)}$" % (twinylabel, twinyunit)
+        ax2.set_ylabel(twinylabel, fontsize=15)
         return ax2
     
     def plot_simple(self, ax, xcol, ycol, **kwargs):
         mask_ol = kwargs.get('mask_ol')
         ol_threshold = kwargs.get('ol_threshold')
         ignore = kwargs.get('ignore')
-        if mask_ol:
+        xmin = kwargs.get('xmin')
+        xmax = kwargs.get('xmax')
+        ymin = kwargs.get('ymin')
+        ymax = kwargs.get('ymax')
+        """if mask_ol:
             if ol_threshold is None:
                 ol_threshold = 1e35
             xx = self.data.iloc[:,xcol].mask(abs(self.data.iloc[:,xcol])>ol_threshold)
@@ -255,9 +264,34 @@ class RawData():
         try:
             kwargs.pop('ignore')
         except KeyError:
-            pass
+            pass"""
+        rows = self.data.index
+        if mask_ol is not None:
+            if ol_threshold is None:
+                ol_threshold = 1e20
+                kwargs.pop('ol_threshold')
+            rows = self._check_limit(ycol, ol_threshold, '<', rows)
+            rows = self._check_limit(xcol, ol_threshold, '<', rows)
+            kwargs.pop('mask_ol')
+        if ignore is not None:
+            ignore = check_iter(ignore)
+            for ign in ignore:
+                rows.drop(ign, inplace=True)
+            kwargs.pop('ignore')
+        if xmin is not None:
+            rows = self._check_limit(xcol, xmin, '>', rows)
+            kwargs.pop('xmin')
+        if xmax is not None:
+            rows = self._check_limit(xcol, xmax, '<', rows)
+            kwargs.pop('xmax')
+        if ymin is not None:
+            rows = self._check_limit(ycol, ymin, '>', rows)
+            kwargs.pop('ymin')
+        if ymax is not None:
+            rows = self._check_limit(ycol, ymax, '<', rows)
+            kwargs.pop('ymax')
         xshift, yshift, kwargs = self._check_xyshift(**kwargs)
-        ax.plot(xx+xshift, yy+yshift, **kwargs)
+        ax.plot(self.data.iloc[rows,xcol]+xshift, self.data.iloc[rows,ycol]+yshift, **kwargs)
 
     def plot_xy(self, ax, xcol, ycol, **kwargs):
         label = kwargs.get('label')
@@ -266,7 +300,7 @@ class RawData():
                 label = self._columns.loc[ycol, 'label']
             except KeyError:
                 label = None
-        kwargs['label']=label
+            kwargs['label']=label
         self.plot_simple(ax, xcol, ycol, **kwargs)
         xlabel=kwargs.get('xlabel')
         ylabel=kwargs.get('ylabel')
@@ -513,3 +547,36 @@ class RawData():
         else:
             kwargs.pop('yshift')
         return xshift, yshift, kwargs
+
+    def add_column(self, col, key, unit):
+        self.data.loc[key] = col
+        self.columns.loc[tempcol, 'variable'] = PhysVar.from_var(unit)
+    
+    def dup_column(self, col, key=None):
+        if key is None:
+            key = 'dup_'+self.columns.loc[col,'full']
+        self.data[key] = self.data.iloc[:,col]
+        self.update_columns()
+        return self._search_column_label('dup_'+self.columns.loc[col,'short'])
+    
+    def _search_column_label(self, label):
+        result = self._columns.loc[self._columns['short']==label].index.tolist()
+        if len(result)==1:
+            return result[0]
+        else:
+            raise ValueError(f"Can't find {label} in the columns!")
+    
+    def _check_limit(self, col, limit, relation, rows=None):
+        if rows is None:
+            tempdata = self.data
+        else:
+            tempdata = self.data.loc[rows,:]
+        if relation == '>':
+            after_rows = tempdata.loc[tempdata.iloc[:,col]>limit].index
+        elif relation == '<':
+            after_rows = tempdata.loc[tempdata.iloc[:,col]<limit].index
+        else:
+            raise ValueError(f"Unsupported relation: {relation}!")
+        #print(after_rows)
+        return after_rows
+        

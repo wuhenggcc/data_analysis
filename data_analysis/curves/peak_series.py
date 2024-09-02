@@ -53,7 +53,7 @@ class PeakSeries(DataSet):
             self.get_two_peaks(idx)
         self.data_set = self.data_set.drop('data_set', axis=1)
         self.data_key = 'peak'
-        self.data_set=self.data_set.rename(columns={'filedir':'filename'})
+        #self.data_set=self.data_set.rename(columns={'filedir':'filename'})
         self.sort(0)
 
     @classmethod
@@ -137,7 +137,9 @@ class PeakSeries(DataSet):
         peaks[f'abs_negative ({current_unit})'] = -peaks[f'negative ({current_unit})']
         ### efficiency means (Ic+ - |Ic-|)/(Ic+ + |Ic-|)
         peaks['efficiency (a.u.)'] = (peaks.iloc[:,1]-peaks.iloc[:,3])/(peaks.iloc[:,1]+peaks.iloc[:,3])*100
+        peaks[f'delta ({current_unit})'] = abs(peaks.iloc[:,1]-peaks.iloc[:,3])
         peaks = RawData(peaks)
+        #print(peaks)
         #peaks.auto_scale([0,1,2,3])
         #peaks.set_label(1,f"${critical_positive}$")
         peaks.set_label(1,f"${PeakSeries._label_map['ylabel'][self.type+'_p']}$")
@@ -180,7 +182,7 @@ class PeakSeries(DataSet):
         self.batch_set(row, 'auto_scale', 0)
         peaks = self.data_set.loc[row, 'peak']
         self.fig,ax=peaks.show(0,4,'iv',ls='',marker='.',ignore=ignore)
-        peaks.set_axis_labels(ax,0,4, ylabel='\mathrm{efficiency}',yunit='\%')
+        peaks.set_axis_labels(ax,0,4, ylabel='\eta',yunit='\%')
         return self.fig,ax
 
     def save_fig(self, filepath, filename, fig_type=None):
@@ -196,7 +198,7 @@ class PeakSeries(DataSet):
             targetname = os.path.join(filepath, filename+fig_type_list[i])
             self.fig.savefig(targetname, bbox_inches='tight', transparent=True, dpi=700)
     
-    def plot_icp(self, datatype, leads, labels=True, **kwargs):
+    def plot_icp(self, datatype, leads, autolabels=True, **kwargs):
         """
         datatype can be 's', 'm', 'sm', 'r' stand for 'source', 'measure', 'source measure' and 'rows', respectively.
         - 'source' and 'measure': leads are 2-char strings, can be '14', '23'...
@@ -204,13 +206,14 @@ class PeakSeries(DataSet):
         - 'rows': leads are rows.
         """
         rows = self._rows_from_leads(datatype, leads)
-        if labels:
+        if autolabels:
             self.create_labels(['source', 'measure'],self.ds.index,infoprefix=['I','V'])
         self.fig, ax = self._uni_plot(rows, 1, **kwargs)
         self.set_axis_labels(ax,rows[-1],0,1,ylabel=f"{PeakSeries._label_map['ylabel'][self.type+'_p']}")
+        self.show_legend(ax, handlelength=0.5, frameon=True)
         return self.fig, ax
 
-    def plot_icn(self, datatype, leads, labels=True, **kwargs):
+    def plot_icn(self, datatype, leads, autolabels=True, **kwargs):
         """
         datatype can be 's', 'm', 'sm', 'r' stand for 'source', 'measure', 'source measure' and 'rows', respectively.
         - 'source' and 'measure': leads are 2-char strings, can be '14', '23'...
@@ -218,13 +221,13 @@ class PeakSeries(DataSet):
         - 'rows': leads are rows.
         """
         rows = self._rows_from_leads(datatype, leads)
-        if labels:
+        if autolabels:
             self.create_labels(['source', 'measure'],self.ds.index,infoprefix=['I','V'])
         self.fig, ax = self._uni_plot(rows, 2, **kwargs)
         self.set_axis_labels(ax,rows[-1],0,2,ylabel=f"{PeakSeries._label_map['ylabel'][self.type+'_n']}")
         return self.fig, ax
 
-    def plot_effs(self, datatype, leads, labels=True, **kwargs):
+    def plot_effs(self, datatype, leads, autolabels=True, **kwargs):
         """
         datatype can be 's', 'm', 'sm', 'r' stand for 'source', 'measure', 'source measure' and 'rows', respectively.
         - 'source' and 'measure': leads are 2-char strings, can be '14', '23'...
@@ -232,10 +235,11 @@ class PeakSeries(DataSet):
         - 'rows': leads are rows.
         """
         rows = self._rows_from_leads(datatype, leads)
-        if labels:
+        if autolabels:
             self.create_labels(['source', 'measure'],self.ds.index,infoprefix=['I','V'])
         self.fig, ax = self._uni_plot(rows, 4, plottype='iv', **kwargs)
-        self.set_axis_labels(ax,rows[-1],0,4, ylabel='\mathrm{efficiency}',yunit='\%')
+        self.set_axis_labels(ax,rows[-1],0,4, ylabel='\eta',yunit='\%')
+        self.show_legend(ax, handlelength=0.5, frameon=True)
         return self.fig, ax
     
     def _uni_plot(self, rows, col, **kwargs):
@@ -269,7 +273,8 @@ class PeakSeries(DataSet):
         for idx in self.ds.index:
             subtype = self.ds.loc[idx, 'subtype']
             picpath = f"{subtype}_peak_pics"
-            self.batch_set(idx, 'auto_scale', [0,1,2])
+            self.aligned_rescale(idx, [1,2,3])
+            self.batch_set(idx, 'auto_scale', 0)
             self.plot_cxy(idx)
             self.save_fig(picpath, 'Ic_'+'_'.join(self.ds.loc[idx,'filename'].split('_')[2:]))
             self.plot_eff(idx)
@@ -341,26 +346,32 @@ class PeakSeries(DataSet):
             current_unit = str(tempdata.ds.loc[idx,tempdata.data_key].columns.loc[coly, 'unit'])
             #print(len(peakdata.index))
             if peakdata.empty:
-                pyy.append(0)
-                nyy.append(0)
+                pyy.append(np.nan)
+                nyy.append(np.nan)
             elif len(peakdata.index) == 2:
-                if peakdata.iloc[0,coly] > peakdata.iloc[1,coly]:
+                if (peakdata.iloc[0,coly] > 0) and (peakdata.iloc[1,coly] <0):
                     pyy.append(peakdata.iloc[0,coly])
                     nyy.append(peakdata.iloc[1,coly])
-                else:
+                elif (peakdata.iloc[0,coly] < 0) and (peakdata.iloc[1,coly] > 0):
                     pyy.append(peakdata.iloc[1,coly])
                     nyy.append(peakdata.iloc[0,coly])
+                else:
+                    pyy.append(np.nan)
+                    nyy.append(np.nan)
             else:
                 ppeakdata = peakdata.loc[peakdata.iloc[:,coly]>0]
                 npeakdata = peakdata.loc[peakdata.iloc[:,coly]<0]
+                #print(ppeakdata, npeakdata)
                 try:
                     pmaxidx = ppeakdata.loc[:,'prominences (a.u.)'].abs().idxmax()
                     nmaxidx = npeakdata.loc[:,'prominences (a.u.)'].abs().idxmax()
+                    #print(pmaxidx, nmaxidx)
                     pyy.append(peakdata.iloc[pmaxidx,coly])
                     nyy.append(peakdata.iloc[nmaxidx,coly])
-                except ValueError:
-                    pyy.append(0)
-                    nyy.append(0)
+                except ValueError as e:
+                    print(idx, e)
+                    pyy.append(np.nan)
+                    nyy.append(np.nan)
                 #print(ppeakdata)
                 #print(tempdata.ds.loc[idx, tempdata.base], pmaxpeakdata)
                 #print(str(count)+': '+str(tempdata.ds.loc[idx, tempdata.base])+' has unexpected critical points!')
@@ -370,9 +381,11 @@ class PeakSeries(DataSet):
         peaks = pd.DataFrame.from_dict(peaks, orient='index').T
         if peaks.isnull().values.any():
             print(str(count)+': '+'Error! Wrong reading data!!')
+        # the negative sign for getting the absolute values is essential! don't use abs()
         peaks[f'abs_negative ({current_unit})'] = -peaks[f'negative ({current_unit})']
         ### efficiency means (Ic+ - |Ic-|)/(Ic+ + |Ic-|)
         peaks['efficiency (a.u.)'] = (peaks.iloc[:,1]-peaks.iloc[:,3])/(peaks.iloc[:,1]+peaks.iloc[:,3])*100
+        peaks[f'delta ({current_unit})'] = abs(peaks.iloc[:,1]-peaks.iloc[:,3])
         peaks = RawData(peaks)
         #peaks.auto_scale([0,1,2,3])
         #peaks.set_label(1,f"${critical_positive}$")
@@ -380,3 +393,4 @@ class PeakSeries(DataSet):
         peaks.set_label(2,f"${PeakSeries._label_map['ylabel'][self.type+'_n']}$")
         peaks.set_label(3,f"$|{PeakSeries._label_map['ylabel'][self.type+'_n']}|$")
         self.data_set.loc[count, 'peak'] = peaks
+    

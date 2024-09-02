@@ -72,6 +72,7 @@ class IVSeries(AbDataSeries):
             self.aligned_rescale(self.ds.index, 'idx_source')
             self.aligned_rescale(self.ds.index, [f'idx_measure_{count}' for count in range(1,4)])
         #print(self.ds.loc[:,'idx_source'])
+        self.create_colors()
         fig,ax = self.shows_array(self.ds.index, self.ds.loc[:,'idx_source'], ycols, plottype='iv')
         self.show_legend(ax)
         if picname is None:
@@ -134,16 +135,20 @@ class IVSeries(AbDataSeries):
     def show_guide(self):
         print("*data from DataInventory:\n -self.init_from_inventory()")
     
-    def auto_plot(self, picpath=None):
+    def auto_plot(self, picpath=None, suffix=None):
         self.init_from_inventory()
         if self.base == 'temperature':
             subtype = 'IVT'
         elif self.base == 'field':
             subtype = 'IVH'
+        if suffix is None:
+            label_suffix = ''
+        else:
+            label_suffix = '_'+suffix
         temppicpath=os.getcwd()
         temppicpath = os.path.join(temppicpath, f'{subtype}_pics')
         if picpath is None:
-            self.picpath = os.path.join(temppicpath, f'{subtype}_I{self.source}')
+            self.picpath = os.path.join(temppicpath, f'{subtype}_I{self.source}{label_suffix}')
         else:
             self.picpath = os.path.join(temppicpath, picpath)
         for measure in self.measures:
@@ -162,9 +167,10 @@ class IVSeries(AbDataSeries):
             self.measure = measure
             self.sync_parameters()
             self.mapping_data.init_mapping()
-            self.mapping_data.mapping(f'IVmap_I{self.source}_V{self.measure}')
+            self.mapping_data.mapping(f'IVmap_I{self.source}_V{self.measure}{label_suffix}')
+        self.data_key = 'data'
 
-    def auto_peak(self, prominence=1, prefix=None, suffix=None):
+    def auto_peak(self, prominence=None, prefix=None, suffix=None):
         self.init_from_inventory()
         self.init_mapping_data()
         #self.mapping_data.init_peak_finder()

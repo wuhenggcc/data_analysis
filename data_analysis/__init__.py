@@ -10,5 +10,5 @@ from .initialization import (
     DataInventory, PeakInventory
 )
 from .general import (
-    make_colors
+    make_colors, axes_default
 )

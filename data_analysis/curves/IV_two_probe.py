@@ -1,5 +1,6 @@
 import pandas as pd
 import numpy as np
+from scipy.optimize import curve_fit
 
 from data_analysis.general import axes_default, check_iter, make_cmap, make_colors
 from data_analysis.basic import RawData, DataSet
@@ -102,6 +103,7 @@ class IV2p(DataSet):
             elif len(source)==2:
                 keys += self._expand_label(source)
         positions = []
+        #print(keys)
         for key in keys:
             is_string_present = self.maps.isin([key]).any().any()
             if is_string_present:
@@ -126,9 +128,14 @@ class IV2p(DataSet):
             plt_list = plt_list.sort_values('xlabel', ignore_index=True)
             self._check_colors_labels(plt_list, **kwargs)
             #print(plt_list.loc[:,'colors'])
+            labels = kwargs.get('labels')
+            if labels is None:
+                kwargs['labels'] = plt_list.loc[:,'labels']
+            colors = kwargs.get('colors')
+            if colors is None:
+                kwargs['colors'] = plt_list.loc[:,'colors']
             self.fig,ax=self.shows_array(plt_list.loc[:,'row'], plt_list.loc[:,'x'],\
-                                        plt_list.loc[:,'y'], 'iv', colors=plt_list.loc[:,'colors'],\
-                                        labels=plt_list.loc[:,'labels'], **kwargs)
+                                        plt_list.loc[:,'y'], 'iv', **kwargs)
             self.show_legend(ax)
             return self.fig, ax
 
@@ -158,10 +165,46 @@ class IV2p(DataSet):
             return None
 
     def _expand_label(self, label):
-        ref_strings = '123456789abcdefghijklmnopqrstuvwxyz'
-        start_idx = ref_strings.index(label[0])
-        end_idx = ref_strings.index(label[1])
+        try:
+            ref_strings = '123456789abcdefghijklmnopqrstuvwxyz'
+            start_idx = ref_strings.index(label[0])
+            end_idx = ref_strings.index(label[1])
+        except ValueError:
+            ref_strings = '123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ'
+            start_idx = ref_strings.index(label[0])
+            end_idx = ref_strings.index(label[1])
         labels = []
         for idx in range(start_idx, end_idx):
             labels.append(ref_strings[idx:idx+2])
         return labels
+    
+    def debg(self, rows, xcol, ycols, range, func=None, examine=True, savefig=True, replace=True, suffix=None):
+        rows = check_iter(rows)
+        ycols = check_iter(ycols)
+        if (func == 'linear') or (func is None):
+            fit_func = IV2p._linear
+        else:
+            raise ValueError(r"Only support linear background in current version.")
+        if suffix is None:
+            suffix = ''
+        else:
+            suffix = '_'+str(suffix)
+        for row in rows:
+            temp = self.ds.loc[row, self.data_key]
+            for ycol in ycols:
+                duped_col = temp.dup_column(ycol)
+                popt, pcov = curve_fit(fit_func, temp.data.iloc[range, xcol], temp.data.iloc[range, ycol])
+                suby = temp.data.iloc[:,xcol]*popt[0]+popt[1]
+                temp.data.iloc[:,duped_col]-=suby
+                if examine:
+                    fig,ax = self.show(row, xcol, ycol,'iv',labels=['original'])
+                    ax.plot(temp.data.iloc[:,xcol], suby, ls=(0,(3,5)), label='background')
+                    self.add_show(ax,row,xcol,duped_col,label='after')
+                    self.show_legend(ax)
+                    if savefig:
+                        self.save_fig(f'IV2p_debg_process{suffix}', f'IV2p_debg_IV{self.maps.loc[row,"source"]}{suffix}')
+                if replace:
+                    self.maps.loc[row,'idx_msr']=duped_col
+
+    def _linear(x, a, b):
+        return a*x+b

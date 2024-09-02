@@ -109,9 +109,10 @@ class IV4p(DataSet):
     def plot_source(self, sources, measures=None, **kwargs):
         positions = []
         sources = check_iter(sources)
+        #print(sources)
         for source in sources:
-            positions.extend(self._search_label(source))
-        #print(positions)
+            positions.extend(self._search_label(source, self.maps.loc[:,['source','idx_src']]))
+        print(positions)
         if positions is None:
             raise KeyError(f'Unable to find corresponding data with source: {source}. Please check the source label again.')
         else:
@@ -148,7 +149,7 @@ class IV4p(DataSet):
             #self._rescale(plt_list, 'x')
             #self._rescale(plt_list, 'y')
             plt_list = plt_list.sort_values('ylabel', ignore_index=True)
-            #print(plt_list)
+            print(plt_list)
             #print(plt_list.dtypes)
             self.aligned_rescale(plt_list.loc[:,'row'], plt_list.loc[:,'x'])
             self.aligned_rescale(plt_list.loc[:,'row'], plt_list.loc[:,'y'])
@@ -169,19 +170,24 @@ class IV4p(DataSet):
             for position in positions:
                 count = self.maps.columns[position[1]].split('_')[-1]
                 key_list.append([position[0], 'idx_src', f'idx_msr_{count}', 'source', f'measure_{count}'])
+                #print(key_list)
             plt_list = pd.DataFrame([[key_list[idx][0]]+self.maps.loc[key_list[idx][0],key_list[idx][1:]].to_list() for idx in range(len(key_list))],
                               columns=['row', 'x', 'y', 'xlabel', 'ylabel'])
-            #return plt_list
+            #print(plt_list)
             plt_list['row'] = plt_list['row'].astype(int)
             plt_list['x'] = plt_list['x'].astype(int)
             plt_list['y'] = plt_list['y'].astype(int)
             self._rescale(plt_list, 'x')
             self._rescale(plt_list, 'y')
             plt_list = plt_list.sort_values('xlabel', ignore_index=True)
-            colors = make_colors('rainbow', len(plt_list.index))
-            kwargs['colors'] = colors
-            labels = [rf"$I_\mathrm{{{plt_list.loc[idx, 'xlabel']}}}-V_\mathrm{{{plt_list.loc[idx, 'ylabel']}}}$" for idx in plt_list.index]
-            kwargs['labels'] = labels
+            colors = kwargs.get('colors')
+            if colors is None:
+                colors = make_colors('rainbow', len(plt_list.index))
+                kwargs['colors'] = colors
+            labels = kwargs.get('labels')
+            if labels is None:
+                labels = [rf"$I_\mathrm{{{plt_list.loc[idx, 'xlabel']}}}-V_\mathrm{{{plt_list.loc[idx, 'ylabel']}}}$" for idx in plt_list.index]
+                kwargs['labels'] = labels
             self.fig, ax = self.shows_array(plt_list.loc[:,'row'], plt_list.loc[:,'x'], plt_list.loc[:,'y'], 'iv', **kwargs)
             """colors = make_colors('rainbow', len(plt_list.index))
             self.fig,ax=self.show(plt_list.loc[0,'row'], plt_list.loc[0,'x'], plt_list.loc[0,'y'], 'iv', color=colors[0])
@@ -190,49 +196,53 @@ class IV4p(DataSet):
             self.show_legend(ax)
             return self.fig,ax
 
-    def plot_range(self, sources, measures, **kwargs):
-        positions = self._search_label(sources)
-        if positions is None:
-            raise KeyError(f'Unable to find corresponding data with source: {sources}. Please check the source label again.')
-        else:
-            msr_labels = []
-            if isinstance(measures, str):
-                measures = [measures]
-            for measure in measures:
-                msr_labels += self._expand_label(measure)
-            rows = [position[0] for position in positions]
-            #print(msr_labels)
-            filtered_positions = []
-            for msr_label in msr_labels:
-                filtered_positions += self._search_label(msr_label, self.maps.loc[rows,:])
-            #print(filtered_positions)
-            if not len(filtered_positions):
-                raise KeyError(f'Unable to find corresponding data with source: {measures}. Please check the measure label again.')
+    def plot_range(self, connections, order=0, **kwargs):
+        """
+        connections include 4 digits/letters, the first two will be interpreted as the source and the latter two as the measure.
+        """
+        connections = check_iter(connections)
+        key_list = []
+        for connection in connections:
+            if len(connection)!=4:
+                raise ValueError(r"connections must contain 4 digits/letters.")
             else:
-                key_list = []
-                for position in filtered_positions:
-                    count = self.maps.columns[position[1]].split('_')[-1]
-                    key_list.append([position[0], 'idx_src', f'idx_msr_{count}', 'source', f'measure_{count}'])
-                plt_list = pd.DataFrame([[key_list[idx][0]]+self.maps.loc[key_list[idx][0],key_list[idx][1:]].to_list() for idx in range(len(key_list))],
-                                columns=['row', 'x', 'y', 'xlabel', 'ylabel'])
-                #return plt_list
-                plt_list['row'] = plt_list['row'].astype(int)
-                plt_list['x'] = plt_list['x'].astype(int)
-                plt_list['y'] = plt_list['y'].astype(int)
-                self._rescale(plt_list, 'x')
-                self._rescale(plt_list, 'y')
-                plt_list = plt_list.sort_values('ylabel', ignore_index=True)
-                colors = make_colors('rainbow', len(plt_list.index))
-                kwargs['colors'] = colors
-                labels = [rf"$I_\mathrm{{{plt_list.loc[idx, 'xlabel']}}}-V_\mathrm{{{plt_list.loc[idx, 'ylabel']}}}$" for idx in plt_list.index]
-                kwargs['labels'] = labels
-                self.fig, ax = self.shows_array(plt_list.loc[:,'row'], plt_list.loc[:,'x'], plt_list.loc[:,'y'], 'iv', **kwargs)
-                """colors = make_colors('rainbow', len(plt_list.index))
-                self.fig,ax=self.show(plt_list.loc[0,'row'], plt_list.loc[0,'x'], plt_list.loc[0,'y'], 'iv', color=colors[0])
-                for idx in range(1, len(plt_list)):
-                    self.add_show(ax, plt_list.loc[idx,'row'], plt_list.loc[idx,'x'], plt_list.loc[idx,'y'], color=colors[idx])"""
-                self.show_legend(ax)
-                return self.fig,ax
+                source = connection[:2]
+                measure = connection[2:]
+                positions = self._search_label(source)
+                if positions is None:
+                    raise KeyError(f'Unable to find corresponding data with source: {source}. Please check the source label again.')
+                else:
+                    rows = [position[0] for position in positions]
+                    filtered_positions = []
+                    filtered_positions += self._search_label(measure, self.maps.loc[rows,:])
+                    #print(filtered_positions)
+                    if not len(filtered_positions):
+                        raise KeyError(f'Unable to find corresponding data with source: {measure}. Please check the measure label again.')
+                    else:
+                        for position in filtered_positions:
+                            count = self.maps.columns[position[1]].split('_')[-1]
+                            key_list.append([position[0], 'idx_src', f'idx_msr_{count}', 'source', f'measure_{count}'])
+                        print(key_list)
+        plt_list = pd.DataFrame([[key_list[idx][0]]+self.maps.loc[key_list[idx][0],key_list[idx][1:]].to_list() for idx in range(len(key_list))],
+                        columns=['row', 'x', 'y', 'xlabel', 'ylabel'])
+        print(plt_list)
+        plt_list['row'] = plt_list['row'].astype(int)
+        plt_list['x'] = plt_list['x'].astype(int)
+        plt_list['y'] = plt_list['y'].astype(int)
+        self._rescale(plt_list, 'x')
+        self._rescale(plt_list, 'y')
+        plt_list = plt_list.sort_values('ylabel', ignore_index=True)
+        colors = make_colors('rainbow', len(plt_list.index))
+        kwargs['colors'] = colors
+        labels = [rf"$I_\mathrm{{{plt_list.loc[idx, 'xlabel']}}}-V_\mathrm{{{plt_list.loc[idx, 'ylabel']}}}$" for idx in plt_list.index]
+        kwargs['labels'] = labels
+        self.fig, ax = self.shows_array(plt_list.loc[:,'row'], plt_list.loc[:,'x'], plt_list.loc[:,'y'], 'iv', **kwargs)
+        """colors = make_colors('rainbow', len(plt_list.index))
+        self.fig,ax=self.show(plt_list.loc[0,'row'], plt_list.loc[0,'x'], plt_list.loc[0,'y'], 'iv', color=colors[0])
+        for idx in range(1, len(plt_list)):
+            self.add_show(ax, plt_list.loc[idx,'row'], plt_list.loc[idx,'x'], plt_list.loc[idx,'y'], color=colors[idx])"""
+        self.show_legend(ax)
+        return self.fig,ax
     
     def _search_measures(self, measures, df=None):
         if df is None:
@@ -269,9 +279,14 @@ class IV4p(DataSet):
             return []
 
     def _expand_label(self, label):
-        ref_strings = '123456789abcdefghijklmnopqrstuvwxyz'
-        start_idx = ref_strings.index(label[0])
-        end_idx = ref_strings.index(label[1])
+        try:
+            ref_strings = '123456789abcdefghijklmnopqrstuvwxyz'
+            start_idx = ref_strings.index(label[0])
+            end_idx = ref_strings.index(label[1])
+        except ValueError:
+            ref_strings = '123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ'
+            start_idx = ref_strings.index(label[0])
+            end_idx = ref_strings.index(label[1])
         labels = []
         for idx in range(start_idx, end_idx):
             labels.append(ref_strings[idx:idx+2])

@@ -170,7 +170,7 @@ class RHSeries(AbDataSeries):
         if examine:
             self.examine_rn(row)
     
-    def extract_hc(self, rn=None, examine=True, ratio=0.5, method='pick'):
+    def extract_hc(self, rn=None, examine=True, ratio=0.5, fdir='up', method='pick'):
         """
         Can only use this method after extract_rn()\n
         method parameters: 
@@ -189,7 +189,7 @@ class RHSeries(AbDataSeries):
             #print(idx, zero_idx)
             idx_hc1 = abs(temp.iloc[:zero_idx, colfh]-rn).idxmin()
             idx_hc2 = abs(temp.iloc[zero_idx:, colfh]-rn).idxmin()
-            if self.ds.loc[idx, 'fdir']=='up':
+            if self.ds.loc[idx, 'fdir']==fdir:
                 hcp.append(idx_hc2)
                 hcn.append(idx_hc1)
             else:
@@ -199,7 +199,7 @@ class RHSeries(AbDataSeries):
         self.ds['hcn'] = hcn
         #print(hcp, hcn)
         if examine:
-            indices = self.ds.loc[self.ds['fdir']=='up'].index
+            indices = self.ds.loc[self.ds['fdir']==fdir].index
             self.create_colors(rows=indices)
             fig,ax=self.shows(indices, colf, colfh)
             for idx in indices:
@@ -210,7 +210,7 @@ class RHSeries(AbDataSeries):
                 ax.plot(tempdata.iloc[hcnidx, colf], tempdata.iloc[hcnidx, colfh], ls='', marker='x', ms=5, mec='purple')
             #indices = self.ds.loc[self.ds['fdir']=='down'].index
     
-    def export_hcs(self, subfilepath, hctype='Hc'):
+    def export_hcs(self, subfilepath, hctype='Hc', fdir='up'):
         """
         create folder in the folder of sample ID and export data there.
         """
@@ -218,7 +218,8 @@ class RHSeries(AbDataSeries):
         temppath = os.path.join(temppath, 'extracted_Hc')
         temppath = os.path.join(temppath, f'{hctype}_{self.subtype}_{subfilepath}')
         print(temppath)
-        for idx in self.data_set.index:
+        rows = self.ds.loc[self.ds['fdir']==fdir].index
+        for idx in rows:
             #filename_infos = self.data_set.loc[idx, 'filename'].split('_')
             #voltage_info = self.data_set.loc[idx, self.data_key].columns.loc[colfh, 'short'].split('_')[-1]
             filename = '_'.join([hctype,f'I{self.source}',f'V{self.measure}',self.base[0]+str(self.ds.loc[idx, self.base])])
@@ -283,10 +284,11 @@ class RHSeries(AbDataSeries):
                 rn_field = 1
             self.extract_rn(rn_row, rn_field)
             self.examine_rn(0)
-            self.extract_hc(ratio=ratio)
-            extra_info = self._get_extra_info()
-            subpath = f'I{self.source}_V{self.measure}'+f'{extra_info}'+suffix
-            self.export_hcs(subpath)
+            for fdir in ['up', 'down']:
+                self.extract_hc(ratio=ratio, fdir=fdir)
+                extra_info = self._get_extra_info()
+                subpath = f'I{self.source}_V{self.measure}'+f'{extra_info}'+f'_{fdir}'+suffix
+                self.export_hcs(subpath,fdir=fdir)
 
     def _get_extra_info(self):
         if self.base == 'temperature':

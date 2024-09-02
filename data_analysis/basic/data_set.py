@@ -679,3 +679,7 @@ class DataSet():
         new_scale = str(temp.scale)
         for row, col in zip(rows, cols):
             self.batch_set(row, 'rescale', col, new_scale)
+    
+    def drop(self, rows):
+        rows = check_iter(rows)
+        return DataSet(self.ds.drop(rows), self._meta)
