@@ -242,7 +242,7 @@ class RawData():
         xmax = kwargs.get('xmax')
         ymin = kwargs.get('ymin')
         ymax = kwargs.get('ymax')
-        if mask_ol:
+        """if mask_ol:
             if ol_threshold is None:
                 ol_threshold = 1e35
             xx = self.data.iloc[:,xcol].mask(abs(self.data.iloc[:,xcol])>ol_threshold)
@@ -264,8 +264,20 @@ class RawData():
         try:
             kwargs.pop('ignore')
         except KeyError:
-            pass
+            pass"""
         rows = self.data.index
+        if mask_ol is not None:
+            if ol_threshold is None:
+                ol_threshold = 1e20
+                kwargs.pop('ol_threshold')
+            rows = self._check_limit(ycol, ol_threshold, '<', rows)
+            rows = self._check_limit(xcol, ol_threshold, '<', rows)
+            kwargs.pop('mask_ol')
+        if ignore is not None:
+            ignore = check_iter(ignore)
+            for ign in ignore:
+                rows.drop(ign, inplace=True)
+            kwargs.pop('ignore')
         if xmin is not None:
             rows = self._check_limit(xcol, xmin, '>', rows)
             kwargs.pop('xmin')
