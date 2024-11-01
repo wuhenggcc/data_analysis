@@ -112,7 +112,7 @@ class IV4p(DataSet):
         #print(sources)
         for source in sources:
             positions.extend(self._search_label(source, self.maps.loc[:,['source','idx_src']]))
-        print(positions)
+        #print(positions)
         if positions is None:
             raise KeyError(f'Unable to find corresponding data with source: {source}. Please check the source label again.')
         else:
@@ -153,10 +153,14 @@ class IV4p(DataSet):
             #print(plt_list.dtypes)
             self.aligned_rescale(plt_list.loc[:,'row'], plt_list.loc[:,'x'])
             self.aligned_rescale(plt_list.loc[:,'row'], plt_list.loc[:,'y'])
-            colors = make_colors('rainbow', len(plt_list.index))
-            kwargs['colors'] = colors
-            labels = [rf"$I_\mathrm{{{plt_list.loc[idx, 'xlabel']}}}-V_\mathrm{{{plt_list.loc[idx, 'ylabel']}}}$" for idx in plt_list.index]
-            kwargs['labels'] = labels
+            colors = kwargs.get('colors')
+            if colors is None:
+                colors = make_colors('rainbow', len(plt_list.index))
+                kwargs['colors'] = colors
+            labels = kwargs.get('labels')
+            if labels is None:
+                labels = [rf"$I_\mathrm{{{plt_list.loc[idx, 'xlabel']}}}-V_\mathrm{{{plt_list.loc[idx, 'ylabel']}}}$" for idx in plt_list.index]
+                kwargs['labels'] = labels
             self.fig, ax = self.shows_array(plt_list.loc[:,'row'], plt_list.loc[:,'x'], plt_list.loc[:,'y'], 'iv', **kwargs)
             self.show_legend(ax)
             return self.fig,ax
@@ -232,10 +236,12 @@ class IV4p(DataSet):
         self._rescale(plt_list, 'x')
         self._rescale(plt_list, 'y')
         plt_list = plt_list.sort_values('ylabel', ignore_index=True)
-        colors = make_colors('rainbow', len(plt_list.index))
-        kwargs['colors'] = colors
-        labels = [rf"$I_\mathrm{{{plt_list.loc[idx, 'xlabel']}}}-V_\mathrm{{{plt_list.loc[idx, 'ylabel']}}}$" for idx in plt_list.index]
-        kwargs['labels'] = labels
+        if kwargs.get('colors') is None:
+            colors = make_colors('rainbow', len(plt_list.index))
+            kwargs['colors'] = colors
+        if kwargs.get('labels') is None:
+            labels = [rf"$I_\mathrm{{{plt_list.loc[idx, 'xlabel']}}}-V_\mathrm{{{plt_list.loc[idx, 'ylabel']}}}$" for idx in plt_list.index]
+            kwargs['labels'] = labels
         self.fig, ax = self.shows_array(plt_list.loc[:,'row'], plt_list.loc[:,'x'], plt_list.loc[:,'y'], 'iv', **kwargs)
         """colors = make_colors('rainbow', len(plt_list.index))
         self.fig,ax=self.show(plt_list.loc[0,'row'], plt_list.loc[0,'x'], plt_list.loc[0,'y'], 'iv', color=colors[0])

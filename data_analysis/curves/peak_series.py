@@ -169,7 +169,7 @@ class PeakSeries(DataSet):
         else:
             ignore = None
         peaks = self.data_set.loc[row, 'peak']
-        self.fig,ax=peaks.show([0,0],[1,3],ls='',marker='.',colors=['orange','green'],ignore=ignore, **kwargs)
+        self.fig,ax=peaks.show([0,0],[1,3],ls='',marker='.',colors=['orange','green'], ignore=ignore, **kwargs)
         ax.legend(fontsize=11)
         peaks.set_axis_labels(ax,0,1, ylabel=f"{PeakSeries._label_map['ylabel'][self.type]}")
         return self.fig, ax

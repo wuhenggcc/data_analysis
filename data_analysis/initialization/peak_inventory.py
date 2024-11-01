@@ -198,3 +198,10 @@ class PeakInventory():
     
     def __repr__(self) -> str:
         return "PeakInventory Instance"
+
+    def __add__(self, other):
+        if not isinstance(other, PeakInventory):
+            raise TypeError(f"{other} is not PeakInventory type!")
+        else:
+            new_data_set = pd.concat([self.inventory, other.inventory], ignore_index=True)
+            return PeakInventory(new_data_set, self.type)

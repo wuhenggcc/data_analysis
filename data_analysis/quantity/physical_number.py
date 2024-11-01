@@ -31,7 +31,6 @@ class Scale():
         else:
             raise ValueError(f"Can't convert {power} to Scale instance, only support [{Scale._scale_map['power'].values}].")
 
-
     def _get_all(self):
         self._scale = Scale._scale_map.loc[self._index, 'prefix']
         self._ratio = Scale._scale_map.loc[self._index, 'value']

@@ -333,15 +333,20 @@ class DataSet():
             colors = self.data_set.loc[rows, 'color'].tolist()
         if labels is None:
             labels = self.data_set.loc[rows, 'label'].tolist()
-        #xshifts, yshifts, kwargs = self._check_xyshifts(rows, **kwargs)
+        xshifts, yshifts, kwargs = self._check_xyshifts(rows, **kwargs)
+        print(xshifts, yshifts)
         for idx, item in enumerate(zip(rows, xcols, ycols)):
             kwargs['color'] = colors[idx]
             if labels[idx] != '':
                 kwargs['label'] = labels[idx]
+            kwargs['xshift'] = xshifts[idx]
+            kwargs['yshift'] = yshifts[idx]
             self.data_set[self.data_key][item[0]].plot_simple(ax, item[1], item[2], **kwargs)
             try:
                 kwargs.pop('color')
                 kwargs.pop('label')
+                kwargs.pop('xshift')
+                kwargs.pop('yshift')
             except KeyError:
                 pass
         self.set_axis_labels(ax, rows[-1], xcols[-1], ycols[-1])
@@ -425,19 +430,27 @@ class DataSet():
         xshifts = kwargs.get('xshifts')
         yshifts = kwargs.get('yshifts')
         if xshift is None:
-            xshift = 0
+            temp_xshifts = [None for row in rows]
         else:
+            temp_xshifts = [xshift for row in rows]
             kwargs.pop('xshift')
         if yshift is None:
-            yshift = 0
+            temp_yshifts = [None for row in rows]
         else:
+            temp_yshifts = [yshift for row in rows]
             kwargs.pop('yshift')
-        if xshifts is not None:
+        if xshifts is None:
+            xshifts = temp_xshifts
+        else:
+            xshifts = check_iter(xshifts)
             kwargs.pop('xshifts')
-        if yshifts is not None:
+        if yshifts is None:
+            yshifts = temp_yshifts
+        else:
+            yshifts = check_iter(yshifts)
             kwargs.pop('yshifts')
+        return xshifts, yshifts, kwargs
         
-    
     def _create_shifts(rows, shift):
         shifts = [shift*idx for idx in range(len(rows))]
         return shifts
@@ -454,7 +467,7 @@ class DataSet():
         for row, color in zip(rows, colors):
             self.data_set.at[row, 'color'] = color
 
-    def set_axis_labels(self, ax, row, xcol, ycol, xlabel=None, ylabel=None, xunit=None, yunit=None):
+    def set_axis_labels(self, ax, row, xcol=None, ycol=None, xlabel=None, ylabel=None, xunit=None, yunit=None):
         self.data_set.loc[row, self.data_key].set_axis_labels(ax, xcol, ycol, xlabel, ylabel, xunit, yunit)
 
     def create_colors(self, rows=None, colormap='rainbow'):
@@ -627,6 +640,9 @@ class DataSet():
         for row in rows:
             if col is None:
                 coly = self.data_set.loc[row, 'idx_measure_2']
+                if coly == '':
+                    print(f'skipped the data row {row} due to missing idx_measure_2 column.')
+                    continue
             else:
                 if isinstance(col, str):
                     if col.startswith('measure'):

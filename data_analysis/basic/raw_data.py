@@ -235,63 +235,50 @@ class RawData():
         return ax2
     
     def plot_simple(self, ax, xcol, ycol, **kwargs):
-        mask_ol = kwargs.get('mask_ol')
-        ol_threshold = kwargs.get('ol_threshold')
-        ignore = kwargs.get('ignore')
-        xmin = kwargs.get('xmin')
-        xmax = kwargs.get('xmax')
-        ymin = kwargs.get('ymin')
-        ymax = kwargs.get('ymax')
-        """if mask_ol:
-            if ol_threshold is None:
-                ol_threshold = 1e35
-            xx = self.data.iloc[:,xcol].mask(abs(self.data.iloc[:,xcol])>ol_threshold)
-            yy = self.data.iloc[:,ycol].mask(abs(self.data.iloc[:,ycol])>ol_threshold)
-            try:
-                kwargs.pop('mask_ol')
-                kwargs.pop('ol_threshold')
-            except KeyError:
-                pass
-        else:
-            xx = self.data.iloc[:,xcol]
-            yy = self.data.iloc[:,ycol]
-        if ignore is not None:
-            xx = self.data[ignore].iloc[:,xcol]
-            yy = self.data[ignore].iloc[:,ycol]
-        else:
-            xx = self.data.iloc[:,xcol]
-            yy = self.data.iloc[:,ycol]
-        try:
-            kwargs.pop('ignore')
-        except KeyError:
-            pass"""
+        supported_kwargs = ['mask_ol', 'ol_threshold','ignore', 'xmin', 'xmax', 'ymin', 'ymax']
+        skeys = {}
+        skeys['mask_ol'] = kwargs.get('mask_ol')
+        skeys['ol_threshold'] = kwargs.get('ol_threshold')
+        skeys['ignore'] = kwargs.get('ignore')
+        skeys['xmin'] = kwargs.get('xmin')
+        skeys['xmax'] = kwargs.get('xmax')
+        skeys['ymin'] = kwargs.get('ymin')
+        skeys['ymax'] = kwargs.get('ymax')
         rows = self.data.index
-        if mask_ol is not None:
-            if ol_threshold is None:
-                ol_threshold = 1e20
+        if skeys['mask_ol'] is not None:
+            if skeys['ol_threshold'] is None:
+                skeys['ol_threshold'] = 1e20
                 kwargs.pop('ol_threshold')
-            rows = self._check_limit(ycol, ol_threshold, '<', rows)
-            rows = self._check_limit(xcol, ol_threshold, '<', rows)
+            rows = self._check_limit(ycol, skeys['ol_threshold'], '<', rows)
+            rows = self._check_limit(xcol, skeys['ol_threshold'], '<', rows)
             kwargs.pop('mask_ol')
-        if ignore is not None:
-            ignore = check_iter(ignore)
-            for ign in ignore:
+        if skeys['ignore'] is not None:
+            skeys['ignore'] = check_iter(skeys['ignore'])
+            for ign in skeys['ignore']:
                 rows.drop(ign, inplace=True)
             kwargs.pop('ignore')
-        if xmin is not None:
-            rows = self._check_limit(xcol, xmin, '>', rows)
+        if skeys['xmin'] is not None:
+            rows = self._check_limit(xcol, skeys['xmin'], '>', rows)
             kwargs.pop('xmin')
-        if xmax is not None:
-            rows = self._check_limit(xcol, xmax, '<', rows)
+        if skeys['xmax'] is not None:
+            rows = self._check_limit(xcol, skeys['xmax'], '<', rows)
             kwargs.pop('xmax')
-        if ymin is not None:
-            rows = self._check_limit(ycol, ymin, '>', rows)
+        if skeys['ymin'] is not None:
+            rows = self._check_limit(ycol, skeys['ymin'], '>', rows)
             kwargs.pop('ymin')
-        if ymax is not None:
-            rows = self._check_limit(ycol, ymax, '<', rows)
+        if skeys['ymax'] is not None:
+            rows = self._check_limit(ycol, skeys['ymax'], '<', rows)
             kwargs.pop('ymax')
+        for skey in supported_kwargs:
+            try:
+                kwargs.pop(skey)
+            except KeyError:
+                continue
         xshift, yshift, kwargs = self._check_xyshift(**kwargs)
-        ax.plot(self.data.iloc[rows,xcol]+xshift, self.data.iloc[rows,ycol]+yshift, **kwargs)
+        #print(kwargs)
+        xcol_title = self.columns.loc[xcol, 'full']
+        ycol_title = self.columns.loc[ycol, 'full']
+        ax.plot(self.data.loc[rows, xcol_title]+xshift, self.data.loc[rows, ycol_title]+yshift, **kwargs)
 
     def plot_xy(self, ax, xcol, ycol, **kwargs):
         label = kwargs.get('label')
@@ -304,7 +291,7 @@ class RawData():
         self.plot_simple(ax, xcol, ycol, **kwargs)
         xlabel=kwargs.get('xlabel')
         ylabel=kwargs.get('ylabel')
-        self.set_axis_labels(ax, xcol, ycol,xlabel,ylabel)
+        self.set_axis_labels(ax, xcol, ycol, xlabel, ylabel)
 
     def plot_iv(self, ax, x, y, **kwargs):
         ax.axhline(y=0, color='grey', ls='--')
@@ -363,7 +350,7 @@ class RawData():
         ax.legend(frameon=False)
         self.set_axis_labels(ax, xcol, ycol)
 
-    def set_axis_labels(self, ax, xcol, ycol, xlabel=None, ylabel=None, xunit=None, yunit=None):
+    def set_axis_labels(self, ax, xcol=None, ycol=None, xlabel=None, ylabel=None, xunit=None, yunit=None):
         """need to be modified"""
         if xunit is None:
             tempxunit = self._columns.loc[xcol, 'unit'].latex
@@ -499,16 +486,6 @@ class RawData():
             titles.append(' '.join([title_prefix, f"({str(title_df.loc[colidx,'unit'])})"]))
         title_line = '\t'.join(titles)
         #print(title_line)
-        """
-        count=2
-        while os.path.exists(os.path.join(filepath, filename)):
-            if count != 2:
-                newname = '_'.join(filename.split('_')[:-1])
-            else:
-                newname = filename[:-4]
-            filename = newname+f'_{count}.dat'
-            count+=1
-        """
         wf = open(os.path.join(filepath, filename), 'w')
         wf.write(title_line+'\n')
         for dataidx in self.data.index:
@@ -540,12 +517,16 @@ class RawData():
         yshift = kwargs.get('yshift')
         if xshift is None:
             xshift = 0
-        else:
-            kwargs.pop('xshift')
         if yshift is None:
             yshift = 0
-        else:
+        try:
+            kwargs.pop('xshift')
+        except KeyError:
+            pass
+        try:
             kwargs.pop('yshift')
+        except KeyError:
+            pass
         return xshift, yshift, kwargs
 
     def add_column(self, col, key, unit):

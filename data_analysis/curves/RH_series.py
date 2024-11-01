@@ -316,6 +316,9 @@ class RHSeries(AbDataSeries):
         for row in rows:
             if col is None:
                 coly = self.data_set.loc[row, 'idx_res_2']
+                if coly == '':
+                    print(f'skipped the data row {row} due to missing idx_measure_2 column.')
+                    continue
             else:
                 if isinstance(col, str):
                     if col.startswith('measure'):
