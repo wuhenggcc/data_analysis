@@ -48,7 +48,7 @@ class MappingData(AbDataSeries):
 
     @clmap.setter
     def clmap(self, new_clmap):
-        self._clmap = new_clmap
+        self._clmap = cm.get_cmap(new_clmap, 512)
 
     @cmax.setter
     def cmax(self, new_cmax):
@@ -212,27 +212,32 @@ class MappingData(AbDataSeries):
         for idx in self.data_set.index:
             colc = self.data_set.loc[idx, 'idx_source']
             tempdata = self.data_set.loc[idx, 'data'].data
+            length = len(tempdata)
             try:
                 zero_index = tempdata.loc[tempdata.iloc[:,colc]==0].index
                 max_index = tempdata.loc[tempdata.iloc[:,colc]==tempdata.iloc[:,colc].max()].index
                 min_index = tempdata.loc[tempdata.iloc[:,colc]==tempdata.iloc[:,colc].min()].index
             except ValueError:
                 raise ValueError(f"{idx} has wrong data format!")
-            #print(idx, zero_index, max_index, min_index)
+            # print(idx, zero_index, max_index, min_index)
             # there is a potential bug here, if the index is not ordered number, then the syntax below will cause a bug!
             if len(zero_index)==3:
                 middle_zero = zero_index[1]
                 drop_list = list(range(max_index[-1], middle_zero))+list(range(min_index[-1], zero_index[-1]+1))
-            else:
+            elif len(zero_index)==4:
                 ### potential bug here, need detail data structure
                 try:
                     middle_zero = zero_index[-2]
                     drop_list = list(range(max_index[-1], middle_zero+1))+list(range(min_index[-1], zero_index[-1]+1))
-                    #print(drop_list)
+                    # print(drop_list)
                     #drop_list = list(range(max_index[-1], middle_zero))+list(range(min_index[-1], zero_index[-1]+1))
                 except IndexError:
                     print(idx)
+            elif len(zero_index)==2:
+                middle_zero = zero_index[1]
+                drop_list = list(range(max_index[-1], middle_zero))+list(range(min_index[-1], length))
             try:
+                # print(drop_list)
                 drop_index = pd.Index(drop_list)
             except IndexError:
                 print(f'{idx} has a problem')

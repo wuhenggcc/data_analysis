@@ -479,6 +479,7 @@ class DataSet():
         colors = make_colors(colormap, nums)
         for item in zip(rows, colors):
             self.data_set.at[item[0], 'color'] = item[1]
+        return colors
     
     def clear_colors(self):
         self.data_set.loc[:,'color'] = ''
