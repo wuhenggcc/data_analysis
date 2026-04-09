@@ -75,7 +75,10 @@ class RHSeries(AbDataSeries):
                 label = self.data_set.loc[idx, f'measure_{count}']
                 if label == '':
                     continue
-                current = self.ds.loc[idx,'current'].rvalue
+                try:
+                    current = float(self.ds.loc[idx,'current'])
+                except ValueError:
+                    current = self.ds.loc[idx,'current'].rvalue
                 measure_idx = self.ds.loc[idx, f'idx_measure_{count}']                
                 self.cal_res(idx, measure_idx, current, key='res_FHX_'+label, label='FH_X_'+label)
                 self.cal_res(idx, measure_idx+1, current, key='res_FHY_'+label, label='FH_Y_'+label)

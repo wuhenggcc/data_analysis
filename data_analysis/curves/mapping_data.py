@@ -142,14 +142,14 @@ class MappingData(AbDataSeries):
         lc.set_clim(self._cmin, self._cmax)
         axcb = self.fig.colorbar(lc, ax=ax)
         cbunit = self.data_set.loc[0, self.data_key].columns.loc[coldv, 'unit'].latex
-        axcb.set_label('$\mathrm{d}V/\mathrm{d}I\ \mathrm{(%s)}$' % cbunit, fontsize = 13)
+        axcb.set_label(r'$\mathrm{d}V/\mathrm{d}I\ \mathrm{(%s)}$' % cbunit, fontsize = 13)
         xphys = PhysUnit.from_str(self._meta['units'][self.base])
         xvar = xphys.abvar
         yvar = self.data_set.loc[0, self.data_key].columns.loc[colc, 'unit'].abvar
         xunit = xphys.latex
         yunit = self.data_set.loc[0, self.data_key].columns.loc[colc, 'unit'].latex
-        ax.set_xlabel("$%s\ \mathrm{(%s)}$" % (xvar, xunit), fontsize=15)
-        ax.set_ylabel("$%s\ \mathrm{(%s)}$" % (yvar, yunit), fontsize=15)
+        ax.set_xlabel(r"$%s\ \mathrm{(%s)}$" % (xvar, xunit), fontsize=15)
+        ax.set_ylabel(r"$%s\ \mathrm{(%s)}$" % (yvar, yunit), fontsize=15)
         axes_default(ax)
         if picname is None:
             return self.fig, ax, axcb
@@ -181,14 +181,14 @@ class MappingData(AbDataSeries):
             lc.set_clim(self._cmin, self._cmax)
         axcb = self.fig.colorbar(lc, ax=ax)
         cbunit = self.data_set.loc[0, self.data_key].columns.loc[coldv, 'unit'].latex
-        axcb.set_label('$\mathrm{d}V/\mathrm{d}I\ \mathrm{(%s)}$' % cbunit, fontsize = 13)
+        axcb.set_label(r'$\mathrm{d}V/\mathrm{d}I\ \mathrm{(%s)}$' % cbunit, fontsize = 13)
         xphys = PhysUnit.from_str(self._meta['units'][self.base])
         xvar = xphys.abvar
         yvar = self.data_set.loc[0, self.data_key].columns.loc[colc, 'unit'].abvar
         xunit = xphys.latex
         yunit = self.data_set.loc[0, self.data_key].columns.loc[colc, 'unit'].latex
-        ax.set_xlabel("$%s\ \mathrm{(%s)}$" % (xvar, xunit), fontsize=15)
-        ax.set_ylabel("$%s\ \mathrm{(%s)}$" % (yvar, yunit), fontsize=15)
+        ax.set_xlabel(r"$%s\ \mathrm{(%s)}$" % (xvar, xunit), fontsize=15)
+        ax.set_ylabel(r"$%s\ \mathrm{(%s)}$" % (yvar, yunit), fontsize=15)
         axes_default(ax)
         if picname is None:
             return self.fig, ax, axcb
@@ -293,7 +293,8 @@ class MappingData(AbDataSeries):
             self.batch_set(idx, 'auto_scale', self.data_set.loc[idx, 'idx_source'])
             fig,ax=self.show(idx, colcs, colvs, 'iv')
             ax.legend(frameon=False)
-            picname=str(idx)+'_'+str(f"I{self.source}{extra_info}_{self.data_set.loc[idx,'field']}{suffix}")
+            # picname=str(idx)+'_'+str(f"I{self.source}{extra_info}_{self.data_set.loc[idx,'field']}{suffix}")
+            picname=str(idx)+'_'+str(f"I{self.source}{extra_info}_{self.data_set.loc[idx,f'{self.base}']}{suffix}")
             #print(picname)
             self.save_fig(picpath, picname)
     

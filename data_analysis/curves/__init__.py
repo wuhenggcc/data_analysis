@@ -9,3 +9,4 @@ from .IV_four_probe import IV4p
 from .IV_two_probe import IV2p
 from .RH_series import RHSeries
 from .peak_series import PeakSeries
+from .VI_series import VISeries

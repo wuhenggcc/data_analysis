@@ -71,9 +71,12 @@ class IV4p(DataSet):
 
     def _search_column(self, idx, labels):
         temp_columns = self.data_set.loc[idx, self.data_key].columns
+        result_column = 0
         for index, title in enumerate(temp_columns.loc[:,'short']):
             if all(label in title for label in labels):
-                return index
+                result_column = index
+                break
+        return result_column
 
     def _check_consistence(self):
         consist = True

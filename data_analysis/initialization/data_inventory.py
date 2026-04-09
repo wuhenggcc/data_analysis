@@ -93,6 +93,8 @@ class DataInventory():
                 self.inventory.loc[idx, 'type'] = 'RH'
             elif 'RT' in infos[2]:
                 self.inventory.loc[idx, 'type'] = 'RT'
+            elif 'VI' in infos[2]:
+                self.inventory.loc[idx, 'type'] = 'VI'
             else:
                 print(f"{idx}: Can't read curve type from its filename "+
                       "{self.inventory.loc[idx, 'filename']}. Plase enter it manually.")
@@ -104,18 +106,24 @@ class DataInventory():
             self._get_current(idx, infos)
 
     def _read_source_measure(self, idx):
-        fn_infos = self.inventory.loc[idx, 'filename'].split('_')
+        fn_infos = self.inventory.loc[idx, 'filename'].split('_')[3:]
         title_infos = self._read_title(idx)
         measure_count = 1
         for fn_info in fn_infos:
             if len(fn_info) !=3:
                 continue
             if fn_info.startswith('I'):
-                self.inventory.loc[idx, 'source'] = fn_info[1:]
-                self.inventory.loc[idx, 'idx_source'] = self._get_column_index(title_infos, ['set_', 'curr', fn_info[1:]])
+                if self.inventory.loc[idx, 'type'] == 'IV':
+                    self.inventory.loc[idx, 'source'] = fn_info[1:]
+                    self.inventory.loc[idx, 'idx_source'] = self._get_column_index(title_infos, ['set_', 'curr', fn_info[1:]])
+                elif self.inventory.loc[idx, 'type'] == 'VI':
+                    self.inventory.loc[idx, 'source'] = fn_info[1:]
+                    self.inventory.loc[idx, f'idx_source'] = self._get_column_index(title_infos, ['set_', 'volt', fn_info[1:]])
             if fn_info.startswith('V'):
                 self.inventory.loc[idx, f'measure_{measure_count}'] = fn_info[1:]
                 if self.inventory.loc[idx, 'type'] == 'IV':
+                    self.inventory.loc[idx, f'idx_measure_{measure_count}'] = self._get_column_index(title_infos, f'meas_volt_{fn_info[1:]}')
+                elif self.inventory.loc[idx, 'type'] == 'VI':
                     self.inventory.loc[idx, f'idx_measure_{measure_count}'] = self._get_column_index(title_infos, f'meas_volt_{fn_info[1:]}')
                 else:
                     self.inventory.loc[idx, f'idx_measure_{measure_count}'] = self._get_column_index(title_infos, f'meas_volt_X_{fn_info[1:]}')
@@ -184,6 +192,8 @@ class DataInventory():
     def get_blank_lines(self, type):
         if type == 'IV':
             temp = self.inventory.loc[(self.inventory['type']=='IV') & ((self.inventory['temperature']=='') | (self.inventory['field']==''))]
+        elif type == 'VI':
+            temp = self.inventory.loc[(self.inventory['type']=='VI') & ((self.inventory['temperature']=='') | (self.inventory['field']==''))]
         elif type == 'RH':
             temp = self.inventory.loc[(self.inventory['type']=='RH') & ((self.inventory['temperature']=='') | (self.inventory['current']==''))]
         elif type == 'RT':
@@ -283,11 +293,14 @@ class DataInventory():
         for key, value in kwargs.items():
             if key in self.inventory.columns:
                 tempinventory = tempinventory.loc[tempinventory[key]==value]
+            if key == 'has':
+                tempinventory = tempinventory.loc[tempinventory['filename'].str.contains(value)]
         return DataInventory(tempinventory)
 
     def drop(self, rows):
-        rows = check_iter(rows)
-        return DataInventory(self.inventory.drop(rows))
+        self.inventory.drop(rows, inplace=True)
+        # rows = check_iter(rows)
+        # return DataInventory(self.inventory.drop(rows))
     
     def select(self, rows):
         rows = check_iter(rows)

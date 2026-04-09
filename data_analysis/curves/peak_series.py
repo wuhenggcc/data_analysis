@@ -368,7 +368,7 @@ class PeakSeries(DataSet):
                     #print(pmaxidx, nmaxidx)
                     pyy.append(peakdata.iloc[pmaxidx,coly])
                     nyy.append(peakdata.iloc[nmaxidx,coly])
-                except ValueError as e:
+                except (ValueError, KeyError) as e:
                     print(idx, e)
                     pyy.append(np.nan)
                     nyy.append(np.nan)
