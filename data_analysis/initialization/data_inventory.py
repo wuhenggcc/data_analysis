@@ -298,8 +298,9 @@ class DataInventory():
         return DataInventory(tempinventory)
 
     def drop(self, rows):
+        rows = check_iter(rows)
         self.inventory.drop(rows, inplace=True)
-        # rows = check_iter(rows)
+        return self
         # return DataInventory(self.inventory.drop(rows))
     
     def select(self, rows):

@@ -7,6 +7,10 @@ setup(
     author="Heng Wu",
     author_email="wuhenggcc@gmail.com",
     packages=find_packages(),  # List of package names within your project
+    include_package_data=True,
+    package_data={
+        "data_analysis": ["constants/*.json"],
+    },
     install_requires=[
         "numpy",
         "pandas",
