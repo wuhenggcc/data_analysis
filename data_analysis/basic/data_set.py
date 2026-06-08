@@ -22,7 +22,7 @@ class DataSet():
             self._meta = self._init_meta()
         else:
             self._meta = metadata
-        self._info_columns = ['filename', 'subtype', 'temperature', 'current',
+        self._info_columns = ['filename', 'tag', 'subtype', 'temperature', 'current',
                             'field', 'source', 'measure_1','measure_2', 'measure_3',
                             'idx_temperature', 'idx_field', 'idx_source', 'idx_measure_1',
                             'idx_measure_2', 'idx_measure_3', 'label']
@@ -700,3 +700,9 @@ class DataSet():
     def drop(self, rows):
         rows = check_iter(rows)
         return DataSet(self.ds.drop(rows), self._meta)
+
+    def create_tag(self, rows, tags):
+        rows = check_iter(rows)
+        tags = check_iter(tags)
+        for row, tag in zip(rows, tags):
+            self.data_set.loc[row, 'tag'] = tag

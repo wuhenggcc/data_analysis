@@ -6,6 +6,30 @@ from data_analysis.basic import RawData
 from data_analysis.quantity import PhysNum
 from data_analysis.general import check_iter
 
+def init_empty_inventory():
+    inventory = {}
+    inventory['filedir'] = []
+    inventory['filename'] = []
+    inventory['order'] = []
+    inventory['type'] = []
+    inventory['subtype'] = []
+    inventory['tag'] = []
+    inventory['temperature'] = []
+    inventory['current'] = []
+    inventory['field'] = []
+    inventory['source'] = []
+    inventory['measure_1'] = []
+    inventory['measure_2'] = []
+    inventory['measure_3'] = []
+    inventory['idx_temperature'] = []
+    inventory['idx_field'] = []
+    inventory['idx_source'] = []
+    inventory['idx_measure_1'] = []
+    inventory['idx_measure_2'] = []
+    inventory['idx_measure_3'] = []
+    inventory['idx_time'] = []
+    return inventory
+
 class DataInventory():
     _dtype = {
         'filedir': str,
@@ -13,6 +37,7 @@ class DataInventory():
         'order': str,
         'type': str,
         'subtype': str,
+        'tag': str,
         'temperature': str,
         'current': str,
         'field': str,
@@ -33,35 +58,13 @@ class DataInventory():
     def __init__(self, inventory: pd.DataFrame) -> None:
         self.inventory = inventory
     
-    def _init_empty_inventory():
-        inventory = {}
-        inventory['filedir'] = []
-        inventory['filename'] = []
-        inventory['order'] = []
-        inventory['type'] = []
-        inventory['subtype'] = []
-        inventory['temperature'] = []
-        inventory['current'] = []
-        inventory['field'] = []
-        inventory['source'] = []
-        inventory['measure_1'] = []
-        inventory['measure_2'] = []
-        inventory['measure_3'] = []
-        inventory['idx_temperature'] = []
-        inventory['idx_field'] = []
-        inventory['idx_source'] = []
-        inventory['idx_measure_1'] = []
-        inventory['idx_measure_2'] = []
-        inventory['idx_measure_3'] = []
-        inventory['idx_time'] = []
-        return inventory
 
     @classmethod
     def init_from_filedir(cls, filedir=None):
         if filedir is None:
             temppath = os.getcwd()
             filedir = os.path.join(temppath, 'raw_data')
-        inventory = DataInventory._init_empty_inventory()
+        inventory = init_empty_inventory()
         for root, dirs, files in os.walk(filedir):
             for file in files:
                 if file.endswith('.dat'):
@@ -287,6 +290,12 @@ class DataInventory():
     
     def get_lastest_folder(self):
         return self.inventory['filedir'].iloc[-1]
+    
+    def set_tag(self, rows, tags):
+        rows = check_iter(rows)
+        tags = check_iter(tags)
+        for row, tag in zip(rows, tags):
+            self.inventory.loc[row, 'tag'] = tag
     
     def get(self, **kwargs):
         tempinventory = self.inventory
