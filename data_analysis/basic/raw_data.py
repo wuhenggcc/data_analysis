@@ -5,6 +5,7 @@ import matplotlib.font_manager as fm
 import os
 
 from data_analysis.general import (axes_default, check_iter, linear_fit, read_data, check_fig_ax)
+from data_analysis.general.column_alias import parse_header_columns
 from data_analysis.quantity import PhysNum, PhysVar, PhysUnit, Scale
 
 class RawData():
@@ -51,10 +52,17 @@ class RawData():
         units = [PhysUnit.from_str(column_key.split('(')[1].split(')')[0].strip(' ')) for column_key in self.data.columns]
         #units = map(PhysUnit.from_str, units)
         variables = [unit._var for unit in units]
+        parsed_columns = parse_header_columns(self.data.columns)
         #print(units, variables)
         self._columns = {
             'full': list(self.data.columns),
             'short': self.temp_column_keys,
+            'alias': [column.alias for column in parsed_columns],
+            'kind': [column.kind for column in parsed_columns],
+            'channel': [column.channel for column in parsed_columns],
+            'role': [column.role for column in parsed_columns],
+            'component': [column.component for column in parsed_columns],
+            'harmonic': [column.harmonic for column in parsed_columns],
             'unit': units,
             'variable': variables,
             'label': [''*i for i in range(len(self.data.columns))],
@@ -112,11 +120,25 @@ class RawData():
     @property
     def columns(self):
         return self._columns
+
+    def _resolve_col(self, col):
+        if isinstance(col, str):
+            if col in self._columns['alias'].values:
+                return self._columns.loc[self._columns['alias']==col].index[0]
+            if col in self._columns['full'].values:
+                return self._columns.loc[self._columns['full']==col].index[0]
+            if col in self._columns['short'].values:
+                return self._columns.loc[self._columns['short']==col].index[0]
+            raise KeyError(f"Can't find column alias or name: {col}.")
+        return col
+
+    def _resolve_cols(self, cols):
+        return [self._resolve_col(col) for col in check_iter(cols)]
     
     def auto_scale(self, cols: int|list, new_scale=None):
         #bug: the scale of different columns with same variables are not aligned
         #print("Please make not to plot two columns with different unit scales in a same plot! There's a bug here.")
-        cols = check_iter(cols)
+        cols = self._resolve_cols(cols)
         #keys = self._get_keys(cols)
         new_scales = []
         for col in cols:
@@ -130,7 +152,7 @@ class RawData():
         self._verify_columns()
             
     def rescale(self, cols, new_scale):
-        cols = check_iter(cols)
+        cols = self._resolve_cols(cols)
         #keys = self._get_keys(cols)
         new_scale = Scale.from_prefix(new_scale)
         for idx, col in enumerate(cols):
@@ -140,8 +162,8 @@ class RawData():
         self._verify_columns()
 
     def show(self, xcols, ycols, plottype='xy', **kwargs):
-        xcols = check_iter(xcols)
-        ycols = check_iter(ycols)
+        xcols = self._resolve_cols(xcols)
+        ycols = self._resolve_cols(ycols)
         if len(xcols) != len(ycols):
             raise ValueError(f"x ({len(xcols)}) have different shape with y ({len(ycols)}).")
         kwargs = self._check_params(ycols, **kwargs)
@@ -174,8 +196,8 @@ class RawData():
         colors:
         labels:
         """
-        xcols = check_iter(xcols)
-        ycols = check_iter(ycols)
+        xcols = self._resolve_cols(xcols)
+        ycols = self._resolve_cols(ycols)
         if len(xcols) != len(ycols):
             raise ValueError(f"x ({len(xcols)}) have different shape with y ({len(ycols)}).")
         kwargs = self._check_params(ycols, **kwargs)
@@ -224,7 +246,8 @@ class RawData():
         return self.fig, ax, kwargs
 
     def add_twin(self, ax, xcols, ycols, **kwargs):
-        ycols = check_iter(ycols)
+        xcols = self._resolve_cols(xcols)
+        ycols = self._resolve_cols(ycols)
         ax2 = ax.twinx()
         self.add_show(ax2, xcols, ycols, **kwargs)
         axes_default(ax2, twinx=True)
@@ -235,6 +258,8 @@ class RawData():
         return ax2
     
     def plot_simple(self, ax, xcol, ycol, **kwargs):
+        xcol = self._resolve_col(xcol)
+        ycol = self._resolve_col(ycol)
         supported_kwargs = ['mask_ol', 'ol_threshold','ignore', 'xmin', 'xmax', 'ymin', 'ymax']
         skeys = {}
         skeys['mask_ol'] = kwargs.get('mask_ol')
@@ -255,7 +280,7 @@ class RawData():
         if skeys['ignore'] is not None:
             skeys['ignore'] = check_iter(skeys['ignore'])
             for ign in skeys['ignore']:
-                rows.drop(ign, inplace=True)
+                rows = rows.drop(ign)
             kwargs.pop('ignore')
         if skeys['xmin'] is not None:
             rows = self._check_limit(xcol, skeys['xmin'], '>', rows)
@@ -299,6 +324,9 @@ class RawData():
         self.plot_xy(ax, x, y, **kwargs)
 
     def plot_error(self, ax, xcol, ycol, yerrcol, **kwargs):
+        xcol = self._resolve_col(xcol)
+        ycol = self._resolve_col(ycol)
+        yerrcol = self._resolve_cols(yerrcol)
         mask_ol = kwargs.get('mask_ol')
         ol_threshold = kwargs.get('ol_threshold')
         if mask_ol:
@@ -327,6 +355,8 @@ class RawData():
         self.set_axis_labels(ax, xcol, ycol, xlabel, ylabel)
     
     def plot_ivflip(self, ax, xcol, ycol, **kwargs):
+        xcol = self._resolve_col(xcol)
+        ycol = self._resolve_col(ycol)
         ax.axhline(y=0, color='grey', ls='--')
         zero_index = self.data.loc[self.data.iloc[:,xcol]==0].index
         max_index = self.data.loc[self.data.iloc[:,xcol]==self.data.iloc[:,xcol].max()].index
@@ -352,6 +382,8 @@ class RawData():
 
     def set_axis_labels(self, ax, xcol=None, ycol=None, xlabel=None, ylabel=None, xunit=None, yunit=None):
         """need to be modified"""
+        xcol = self._resolve_col(xcol)
+        ycol = self._resolve_col(ycol)
         if xunit is None:
             tempxunit = self._columns.loc[xcol, 'unit'].latex
         else:
@@ -417,7 +449,7 @@ class RawData():
             case 'set_color':
                 fun = self.set_color
             case _:
-                print("wrong argument!")
+                raise ValueError(f"Unsupported set function: {func}.")
         fun(col, item, **kwargs)
     
     def __repr__(self) -> str:
@@ -486,12 +518,11 @@ class RawData():
             titles.append(' '.join([title_prefix, f"({str(title_df.loc[colidx,'unit'])})"]))
         title_line = '\t'.join(titles)
         #print(title_line)
-        wf = open(os.path.join(filepath, filename), 'w')
-        wf.write(title_line+'\n')
-        for dataidx in self.data.index:
-            line = '\t'.join(map(str, self.data.loc[dataidx,:]))
-            wf.write(line+'\n')
-        wf.close()
+        with open(os.path.join(filepath, filename), 'w') as wf:
+            wf.write(title_line+'\n')
+            for dataidx in self.data.index:
+                line = '\t'.join(map(str, self.data.loc[dataidx,:]))
+                wf.write(line+'\n')
 
     def factor_data(self, coly, factor=1.022):
         """
@@ -530,8 +561,14 @@ class RawData():
         return xshift, yshift, kwargs
 
     def add_column(self, col, key, unit):
-        self.data.loc[key] = col
-        self.columns.loc[tempcol, 'variable'] = PhysVar.from_var(unit)
+        if '(' in key and ')' in key:
+            newkey = key
+        else:
+            newkey = f'{key} ({unit})'
+        self.data[newkey] = col
+        self.update_columns()
+        tempcol = self.data.columns.get_loc(newkey)
+        return tempcol
     
     def dup_column(self, col, key=None):
         if key is None:

@@ -45,6 +45,8 @@ def axes_default(ax, spine_width=None, tick_fs=None, twinx=False, inset=False, m
 
 def make_colors(colormap, nums):
 	colors = []
+	if nums == 0:
+		return colors
 	values = range(nums)
 	jet = plt.get_cmap(colormap)
 	cNorm  = mc.Normalize(vmin=0, vmax=values[-1])

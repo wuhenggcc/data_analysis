@@ -24,6 +24,8 @@ class DataSet():
             self._meta = metadata
         self._info_columns = ['filename', 'tag', 'subtype', 'temperature', 'current',
                             'field', 'source', 'measure_1','measure_2', 'measure_3',
+                            'source_alias', 'gate_alias', 'measure_1_alias',
+                            'measure_2_alias', 'measure_3_alias',
                             'idx_temperature', 'idx_field', 'idx_source', 'idx_measure_1',
                             'idx_measure_2', 'idx_measure_3', 'label']
     
@@ -55,9 +57,11 @@ class DataSet():
         #data_set = data_inventory.loc[:,columns]
         if isinstance(data_inventory, DataInventory):
             data_inventory = data_inventory.inventory
+        data_inventory = data_inventory.astype(object)
         if 'data' not in data_inventory.columns:
             temp = ['' for idx in data_inventory.index]
             data_inventory.insert(len(data_inventory.columns), 'data', temp)
+        data_inventory['data'] = data_inventory['data'].astype(object)
         for idx in data_inventory.index:
             data_inventory.loc[idx, 'data'] = RawData.from_file(data_inventory.loc[idx, 'filedir'], data_inventory.loc[idx, 'filename']+'.dat')
             for key in data_inventory.columns:
@@ -111,7 +115,7 @@ class DataSet():
     
     @property
     def info(self):
-        return self.ds.loc[:, self._info_columns]
+        return self.ds.reindex(columns=self._info_columns)
 
     def reg_unit(self, key, unit):
         self._meta['units'][key] = unit
@@ -127,7 +131,7 @@ class DataSet():
             droprow = [self.ds.index[row] for row in temprows]
         temp_data_set = self.data_set.drop(droprow)
         temp_data_set = temp_data_set.reset_index(drop=True)
-        return DataSet(temp_data_set)
+        return DataSet(temp_data_set, self._meta)
 
     def del_column(self, cols, inverse=False, replace=False):
         tempcols = check_iter(cols)
@@ -141,9 +145,7 @@ class DataSet():
         temp_data_set = self.data_set.drop(columns=dropcol)
         if replace:
             self.data_set = temp_data_set
-        if replace:
-            self.data_set = temp_data_set
-        return DataSet(temp_data_set)
+        return DataSet(temp_data_set, self._meta)
 
     def get_info(self, key, col, rows=None, start=0, end=None, string=False):
         """
@@ -628,6 +630,8 @@ class DataSet():
             if self.measure in self.ds.loc[idx, f'measure_{count}']:
                 colv = self.ds.loc[idx, f'idx_measure_{count}']
                 break
+        else:
+            raise KeyError(f"Can't find measure {self.measure} in row {idx}.")
         return count, colv
 
     def factor_datas(self, rows=None, col=None, factor=None):
