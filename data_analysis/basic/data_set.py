@@ -22,12 +22,8 @@ class DataSet():
             self._meta = self._init_meta()
         else:
             self._meta = metadata
-        self._info_columns = ['filename', 'tag', 'subtype', 'temperature', 'current',
-                            'field', 'source', 'measure_1','measure_2', 'measure_3',
-                            'source_alias', 'gate_alias', 'measure_1_alias',
-                            'measure_2_alias', 'measure_3_alias',
-                            'idx_temperature', 'idx_field', 'idx_source', 'idx_measure_1',
-                            'idx_measure_2', 'idx_measure_3', 'label']
+        self._info_columns = ['file_id', 'filename', 'tag', 'type', 'subtype',
+                            'record', 'columns', 'label']
     
     def _init_columns(self):
         colors = make_colors('rainbow', len(self.data_set.index))
@@ -53,8 +49,6 @@ class DataSet():
     @classmethod
     def from_inventory(cls, data_inventory):
         #print("from_inventory")
-        #columns = ['filename', 'temperature', 'current', 'field']
-        #data_set = data_inventory.loc[:,columns]
         if isinstance(data_inventory, DataInventory):
             data_inventory = data_inventory.inventory
         data_inventory = data_inventory.astype(object)
@@ -64,17 +58,6 @@ class DataSet():
         data_inventory['data'] = data_inventory['data'].astype(object)
         for idx in data_inventory.index:
             data_inventory.loc[idx, 'data'] = RawData.from_file(data_inventory.loc[idx, 'filedir'], data_inventory.loc[idx, 'filename']+'.dat')
-            for key in data_inventory.columns:
-                if 'idx' in key:
-                    try:
-                        data_inventory.loc[idx, key] = int(data_inventory.loc[idx, key])
-                    except (ValueError, TypeError):
-                        pass
-                if key in ['temperature', 'field', 'current']:
-                    try:
-                        data_inventory.loc[idx, key] = PhysNum.from_str(data_inventory.loc[idx, key])
-                    except ValueError:
-                        pass
         meta = DataSet._init_meta()
         return cls(data_inventory.reset_index(drop=True), meta)
     

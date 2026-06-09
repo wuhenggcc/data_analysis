@@ -3,9 +3,9 @@ import os
 import hashlib
 import re
 import json
+from datetime import datetime, timezone
 from dataclasses import asdict, dataclass
 
-from data_analysis.quantity import PhysNum
 from data_analysis.general import check_iter
 from data_analysis.general.column_alias import HeaderColumn, parse_header_columns, alias_map
 
@@ -54,25 +54,8 @@ def init_empty_inventory():
     inventory['type'] = []
     inventory['subtype'] = []
     inventory['tag'] = []
-    inventory['temperature'] = []
-    inventory['current'] = []
-    inventory['field'] = []
-    inventory['source'] = []
-    inventory['measure_1'] = []
-    inventory['measure_2'] = []
-    inventory['measure_3'] = []
-    inventory['idx_temperature'] = []
-    inventory['idx_field'] = []
-    inventory['idx_source'] = []
-    inventory['idx_measure_1'] = []
-    inventory['idx_measure_2'] = []
-    inventory['idx_measure_3'] = []
-    inventory['idx_time'] = []
-    inventory['source_alias'] = []
-    inventory['gate_alias'] = []
-    inventory['measure_1_alias'] = []
-    inventory['measure_2_alias'] = []
-    inventory['measure_3_alias'] = []
+    inventory['device'] = []
+    inventory['local_file_id'] = []
     inventory['columns'] = []
     inventory['record'] = []
     inventory['file_id'] = []
@@ -91,25 +74,8 @@ class DataInventory():
         'type': str,
         'subtype': str,
         'tag': str,
-        'temperature': str,
-        'current': str,
-        'field': str,
-        'source': str,
-        'measure_1': str,
-        'measure_2': str,
-        'measure_3': str,
-        'idx_temperature': str,
-        'idx_field': str,
-        'idx_source': str,
-        'idx_measure_1': str,
-        'idx_measure_2': str,
-        'idx_measure_3': str,
-        'idx_time': str,
-        'source_alias': str,
-        'gate_alias': str,
-        'measure_1_alias': str,
-        'measure_2_alias': str,
-        'measure_3_alias': str,
+        'device': str,
+        'local_file_id': str,
         'columns': str,
         'record': str,
         'file_id': str,
@@ -124,8 +90,9 @@ class DataInventory():
     _signal_re = re.compile(r'^(?P<kind>[IV])(?P<channel>[A-Za-z0-9]+)(?:\((?P<role>[^)]+)\))?$')
 
 
-    def __init__(self, inventory: pd.DataFrame) -> None:
+    def __init__(self, inventory: pd.DataFrame, inventory_path=None) -> None:
         self.inventory = inventory.astype(object)
+        self._inventory_file_path = inventory_path
     
 
     @classmethod
@@ -135,13 +102,16 @@ class DataInventory():
             filedir = os.path.join(temppath, 'raw_data')
         inventory = cls._scan_filedir(filedir)
         cache_loaded = False
+        filepath = cls._inventory_path(inventory_path)
         if use_cache:
-            filepath = cls._inventory_path(inventory_path)
             if os.path.exists(filepath):
                 cached = cls.from_json(filepath).inventory
                 inventory = cls._merge_cached_inventory(inventory, cached)
                 cache_loaded = True
+        if not cache_loaded:
+            inventory = cls._assign_new_file_ids(inventory)
         data_inventory = cls(inventory)
+        data_inventory._inventory_file_path = filepath
         if analyze_changed and cache_loaded:
             data_inventory.analyze_changed()
         return data_inventory
@@ -154,15 +124,17 @@ class DataInventory():
             for file in files:
                 if file.endswith('.dat'):
                     fullpath = os.path.join(root, file)
-                    relpath = os.path.relpath(fullpath)
+                    relpath = cls._safe_relpath(fullpath)
                     file_stat = os.stat(fullpath)
                     for key in inventory.keys():
                         if key == 'filedir':
-                            inventory[key].append(os.path.relpath(root))
+                            inventory[key].append(cls._safe_relpath(root))
                         elif key == 'filename':
                             inventory[key].append(file[:-4])
                         elif key == 'file_id':
-                            inventory[key].append(cls._make_file_id(relpath))
+                            inventory[key].append('')
+                        elif key == 'local_file_id':
+                            inventory[key].append('')
                         elif key == 'relpath':
                             inventory[key].append(relpath)
                         elif key == 'file_size':
@@ -179,6 +151,13 @@ class DataInventory():
         return cls._sort_inventory(inventory).reset_index(drop=True)
 
     @staticmethod
+    def _safe_relpath(path):
+        try:
+            return os.path.relpath(path)
+        except ValueError:
+            return os.path.abspath(path)
+
+    @staticmethod
     def _inventory_path(filepath=None):
         if filepath is not None:
             return filepath
@@ -189,6 +168,31 @@ class DataInventory():
     def _make_file_id(relpath):
         normalized = relpath.replace(os.sep, '/')
         return hashlib.sha1(normalized.encode('utf-8')).hexdigest()[:12]
+
+    @staticmethod
+    def _is_short_file_id(file_id):
+        return re.fullmatch(r'\d{3,}', str(file_id or '')) is not None
+
+    @staticmethod
+    def _is_blank(value):
+        return value in ('', None) or pd.isna(value)
+
+    @classmethod
+    def _next_file_id(cls, used_ids):
+        nums = [int(file_id) for file_id in used_ids if cls._is_short_file_id(file_id)]
+        next_num = max(nums, default=0) + 1
+        return f'{next_num:03d}'
+
+    @classmethod
+    def _assign_new_file_ids(cls, inventory):
+        inventory = inventory.copy()
+        used_ids = []
+        for idx in inventory.index:
+            file_id = cls._next_file_id(used_ids)
+            used_ids.append(file_id)
+            inventory.loc[idx, 'file_id'] = file_id
+            inventory.loc[idx, 'local_file_id'] = file_id
+        return inventory
 
     @staticmethod
     def _header_hash(filepath):
@@ -209,6 +213,16 @@ class DataInventory():
         except (TypeError, json.JSONDecodeError):
             return None
         return [HeaderColumn(**column) for column in columns]
+
+    @staticmethod
+    def _record_columns_to_header_columns(columns):
+        header_columns = []
+        for column in columns.values():
+            if isinstance(column, HeaderColumn):
+                header_columns.append(column)
+            else:
+                header_columns.append(HeaderColumn(**column))
+        return header_columns
 
     @staticmethod
     def _record_to_json(record):
@@ -245,27 +259,38 @@ class DataInventory():
     def _merge_cached_inventory(cls, inventory, cached):
         cached = cached.copy().astype(object)
         missing_columns = set(init_empty_inventory().keys()) - set(cached.columns)
-        force_alias_analysis = any(key.endswith('_alias') for key in missing_columns) or 'record' in missing_columns
+        force_alias_analysis = 'record' in missing_columns
         for key in init_empty_inventory().keys():
             if key not in cached.columns:
                 cached[key] = ''
+        cached = cached.loc[:, list(init_empty_inventory().keys())]
         missing_relpath = cached['relpath'].isna() | (cached['relpath'] == '')
         cached.loc[missing_relpath, 'relpath'] = cached.loc[missing_relpath].apply(
             lambda row: os.path.join(str(row['filedir']), str(row['filename']) + '.dat'),
             axis=1,
         )
-        missing_file_id = cached['file_id'].isna() | (cached['file_id'] == '')
-        cached.loc[missing_file_id, 'file_id'] = cached.loc[missing_file_id, 'relpath'].map(cls._make_file_id)
+        used_ids = []
+        for idx in cached.index:
+            file_id = cached.loc[idx, 'local_file_id']
+            if cls._is_blank(file_id):
+                file_id = cached.loc[idx, 'file_id']
+            if cls._is_blank(file_id):
+                file_id = cls._next_file_id(used_ids)
+            used_ids.append(file_id)
+            cached.loc[idx, 'local_file_id'] = file_id
+            cached.loc[idx, 'file_id'] = file_id
         cached_order = {relpath: order for order, relpath in enumerate(cached['relpath'])}
         cached_by_relpath = cached.set_index('relpath', drop=False)
         merged_rows = []
-        new_file_count = 0
         for _, row in inventory.iterrows():
             relpath = row['relpath']
             if relpath not in cached_by_relpath.index:
                 row = row.copy()
-                row['_cached_order'] = len(cached_order) + new_file_count
-                new_file_count += 1
+                file_id = cls._next_file_id(used_ids)
+                used_ids.append(file_id)
+                row['file_id'] = file_id
+                row['local_file_id'] = file_id
+                row['_cached_order'] = len(cached_order) + len(merged_rows)
                 merged_rows.append(row)
                 continue
             old_row = cached_by_relpath.loc[relpath].copy()
@@ -273,7 +298,7 @@ class DataInventory():
                 str(old_row.get(key, '')) == str(row[key])
                 for key in ['file_size', 'modified_time']
             ) and not force_alias_analysis and str(old_row.get('columns', '')) != '' and str(old_row.get('record', '')) != ''
-            for key in ['file_id', 'relpath', 'filedir', 'filename', 'file_size', 'modified_time']:
+            for key in ['relpath', 'filedir', 'filename', 'file_size', 'modified_time']:
                 old_row[key] = row[key]
             old_row['needs_analysis'] = str(not unchanged)
             old_row['_cached_order'] = cached_order[relpath]
@@ -288,7 +313,27 @@ class DataInventory():
         for key in init_empty_inventory().keys():
             if key not in tempdf.columns:
                 tempdf[key] = ''
-        return cls(tempdf)
+        tempdf = tempdf.loc[:, list(init_empty_inventory().keys())]
+        return cls(tempdf, filepath)
+
+    @classmethod
+    def from_jsons(cls, inventories):
+        frames = []
+        for device, filepath in inventories.items():
+            temp = cls.from_json(filepath).inventory.copy()
+            for idx in temp.index:
+                local_file_id = temp.loc[idx, 'local_file_id']
+                if cls._is_blank(local_file_id):
+                    local_file_id = temp.loc[idx, 'file_id']
+                if cls._is_blank(local_file_id):
+                    local_file_id = f'{idx + 1:03d}'
+                temp.loc[idx, 'device'] = device
+                temp.loc[idx, 'local_file_id'] = local_file_id
+                temp.loc[idx, 'file_id'] = f'{device}:{local_file_id}'
+            frames.append(temp)
+        if not frames:
+            return cls(pd.DataFrame(init_empty_inventory()))
+        return cls(pd.concat(frames, ignore_index=True))
     
     def analyze_changed(self):
         changed_rows = self.inventory.index[
@@ -323,7 +368,6 @@ class DataInventory():
         header_columns = self._read_header_columns(idx)
         record = self._build_record(idx, sample, order, curve_type, subtype, infos, header_columns)
         self.inventory.loc[idx, 'record'] = self._record_to_json(record)
-        self._apply_record_compatibility(idx, record)
 
     def _build_record(self, idx, sample, order, curve_type, subtype, infos, header_columns):
         columns = {column.alias: asdict(column) for column in header_columns}
@@ -475,44 +519,6 @@ class DataInventory():
             'note': data.get('note', ''),
         }
 
-    def _apply_record_compatibility(self, idx, record):
-        self.inventory.loc[idx, 'columns'] = self._columns_to_json(
-            [HeaderColumn(**column) for column in record.columns.values()]
-        )
-        self.inventory.loc[idx, 'source_alias'] = record.roles.get('source', [''])[0] if record.roles.get('source') else ''
-        self.inventory.loc[idx, 'gate_alias'] = (
-            record.roles.get('gate_return', [''])[0]
-            if record.roles.get('gate_return')
-            else (record.roles.get('gate', [''])[0] if record.roles.get('gate') else '')
-        )
-        source_alias = self.inventory.loc[idx, 'source_alias']
-        self.inventory.loc[idx, 'idx_source'] = self._get_alias_index_from_record(record, source_alias)
-        for count in range(1, 4):
-            self.inventory.loc[idx, f'measure_{count}'] = ''
-            self.inventory.loc[idx, f'measure_{count}_alias'] = ''
-            self.inventory.loc[idx, f'idx_measure_{count}'] = ''
-        for count, alias in enumerate(record.roles.get('measures', [])[:3], start=1):
-            column = record.columns.get(alias, {})
-            self.inventory.loc[idx, f'measure_{count}'] = column.get('channel', '')
-            self.inventory.loc[idx, f'measure_{count}_alias'] = alias
-            self.inventory.loc[idx, f'idx_measure_{count}'] = self._get_alias_index_from_record(record, alias)
-        self.inventory.loc[idx, 'idx_temperature'] = self._get_alias_index_from_record(
-            record, record.roles.get('temperature', [''])[0] if record.roles.get('temperature') else ''
-        )
-        self.inventory.loc[idx, 'idx_field'] = self._get_alias_index_from_record(
-            record, record.roles.get('field', [''])[0] if record.roles.get('field') else ''
-        )
-        self.inventory.loc[idx, 'idx_time'] = self._get_alias_index_from_record(
-            record, record.roles.get('time', [''])[0] if record.roles.get('time') else ''
-        )
-        for key in ['temperature', 'field', 'current']:
-            condition = record.conditions.get(key)
-            if condition is not None and condition.kind == 'scalar' and condition.value != '':
-                try:
-                    self.inventory.loc[idx, key] = PhysNum.from_str(condition.value)
-                except ValueError:
-                    self.inventory.loc[idx, key] = condition.value
-
     @staticmethod
     def _get_alias_index_from_record(record, alias):
         if not alias:
@@ -564,6 +570,135 @@ class DataInventory():
 
     def _rows_from_file_ids(self, file_ids):
         return [self._row_from_file_id(file_id) for file_id in check_iter(file_ids)]
+
+    def _changelog_path(self):
+        if self._inventory_file_path is None:
+            folder = os.path.join(os.getcwd(), 'data_inventory')
+        else:
+            folder = os.path.dirname(self._inventory_file_path)
+        if not os.path.exists(folder):
+            os.makedirs(folder)
+        return os.path.join(folder, 'data_inventory_changelog.jsonl')
+
+    def _log_record_edit(self, operation, file_id, path, old_value, new_value, reason):
+        row = self._row_from_file_id(file_id)
+        event = {
+            'timestamp': datetime.now(timezone.utc).isoformat(),
+            'operation': operation,
+            'file_id': file_id,
+            'relpath': self.inventory.loc[row, 'relpath'],
+            'path': path,
+            'old_value': old_value,
+            'new_value': new_value,
+            'reason': reason,
+            'raw_unchanged': True,
+        }
+        with open(self._changelog_path(), 'a', encoding='utf-8') as wf:
+            wf.write(json.dumps(event) + '\n')
+
+    def _write_record(self, file_id, record):
+        row = self._row_from_file_id(file_id)
+        self.inventory.loc[row, 'record'] = self._record_to_json(record)
+        self.inventory.loc[row, 'columns'] = self._columns_to_json(
+            self._record_columns_to_header_columns(record.columns)
+        )
+
+    @staticmethod
+    def _updated_record(record, *, columns=None, roles=None, conditions=None, tags=None):
+        return InventoryRecord(
+            sample=record.sample,
+            order=record.order,
+            curve_type=record.curve_type,
+            subtype=record.subtype,
+            columns=record.columns if columns is None else columns,
+            roles=record.roles if roles is None else roles,
+            conditions=record.conditions if conditions is None else conditions,
+            filename_tokens=record.filename_tokens,
+            sidecar=record.sidecar,
+            tags=record.tags if tags is None else tags,
+        )
+
+    @staticmethod
+    def _replace_alias_in_roles(roles, old_alias, new_alias):
+        new_roles = {}
+        for role, aliases in roles.items():
+            replaced = [new_alias if alias == old_alias else alias for alias in aliases]
+            new_roles[role] = list(dict.fromkeys(replaced))
+        return new_roles
+
+    def rename_alias(self, file_id, old_alias, new_alias, reason=''):
+        record = self.record(file_id)
+        if old_alias not in record.columns:
+            raise KeyError(f"Can't find alias {old_alias} in {file_id}.")
+        columns = dict(record.columns)
+        old_column = columns.pop(old_alias)
+        old_value = dict(old_column)
+        if new_alias in columns:
+            new_column = dict(columns[new_alias])
+        else:
+            new_column = dict(old_column)
+        new_column['alias'] = new_alias
+        columns[new_alias] = new_column
+        roles = self._replace_alias_in_roles(record.roles, old_alias, new_alias)
+        updated = self._updated_record(record, columns=columns, roles=roles)
+        self._write_record(file_id, updated)
+        self._log_record_edit('rename_alias', file_id, f'columns.{old_alias}', old_value, new_column, reason)
+
+    def set_condition(self, file_id, key, value, unit='', kind='scalar', alias='', source='manual', reason=''):
+        record = self.record(file_id)
+        conditions = dict(record.conditions)
+        old_condition = conditions.get(key)
+        old_value = asdict(old_condition) if old_condition is not None else None
+        conditions[key] = QuantityInfo(kind=kind, alias=alias, value=str(value), unit=unit, source=source)
+        updated = self._updated_record(record, conditions=conditions)
+        self._write_record(file_id, updated)
+        self._log_record_edit('set_condition', file_id, f'conditions.{key}', old_value, asdict(conditions[key]), reason)
+
+    def set_role(self, file_id, role, aliases, reason=''):
+        record = self.record(file_id)
+        roles = dict(record.roles)
+        old_value = roles.get(role, [])
+        roles[role] = list(dict.fromkeys(check_iter(aliases)))
+        updated = self._updated_record(record, roles=roles)
+        self._write_record(file_id, updated)
+        self._log_record_edit('set_role', file_id, f'roles.{role}', old_value, roles[role], reason)
+
+    def add_role_alias(self, file_id, role, alias, reason=''):
+        record = self.record(file_id)
+        current = list(record.roles.get(role, []))
+        if alias not in current:
+            current.append(alias)
+        self.set_role(file_id, role, current, reason)
+
+    def remove_role_alias(self, file_id, role, alias, reason=''):
+        record = self.record(file_id)
+        current = [item for item in record.roles.get(role, []) if item != alias]
+        self.set_role(file_id, role, current, reason)
+
+    def set_column_field(self, file_id, alias, field, value, reason=''):
+        record = self.record(file_id)
+        if alias not in record.columns:
+            raise KeyError(f"Can't find alias {alias} in {file_id}.")
+        columns = dict(record.columns)
+        column = dict(columns[alias])
+        old_value = column.get(field)
+        column[field] = value
+        columns[alias] = column
+        updated = self._updated_record(record, columns=columns)
+        self._write_record(file_id, updated)
+        self._log_record_edit('set_column_field', file_id, f'columns.{alias}.{field}', old_value, value, reason)
+
+    def set_record_tag(self, file_id, tag, reason=''):
+        record = self.record(file_id)
+        tags = list(record.tags)
+        old_value = list(tags)
+        if tag not in tags:
+            tags.append(tag)
+        updated = self._updated_record(record, tags=tags)
+        self._write_record(file_id, updated)
+        row = self._row_from_file_id(file_id)
+        self.inventory.loc[row, 'tag'] = tag
+        self._log_record_edit('set_record_tag', file_id, 'tags', old_value, tags, reason)
 
     def record(self, file_id):
         row = self._row_from_file_id(file_id)
@@ -622,194 +757,39 @@ class DataInventory():
             'current_sources': record.roles.get('current_sources', []),
         }
 
-    def _read_source_measure(self, idx):
-        fn_infos = self.inventory.loc[idx, 'filename'].split('_')[3:]
-        header_columns = self._read_header_columns(idx)
-        title_infos = [column.raw for column in header_columns]
-        measure_count = 1
-        for fn_info in fn_infos:
-            signal = self._parse_signal_token(fn_info)
-            if signal is None:
-                continue
-            if signal.kind == 'i':
-                if self.inventory.loc[idx, 'type'] == 'IV':
-                    source_alias = self._find_header_alias(
-                        header_columns, 'current_source', signal.channel, role='set'
-                    )
-                    if source_alias:
-                        self.inventory.loc[idx, 'source'] = signal.channel
-                        self.inventory.loc[idx, 'source_alias'] = source_alias
-                        self.inventory.loc[idx, 'idx_source'] = self._get_alias_index(header_columns, source_alias)
-                elif self.inventory.loc[idx, 'type'] == 'VI':
-                    source_alias = self._find_header_alias(
-                        header_columns, 'voltage_source', signal.channel, role='set'
-                    )
-                    if source_alias:
-                        self.inventory.loc[idx, 'source'] = signal.channel
-                        self.inventory.loc[idx, f'source_alias'] = source_alias
-                        self.inventory.loc[idx, f'idx_source'] = self._get_alias_index(header_columns, source_alias)
-            if signal.kind == 'v':
-                if signal.role == 'gate':
-                    self.inventory.loc[idx, 'gate_alias'] = (
-                        self._find_header_alias(header_columns, 'voltage_source', signal.channel, role='ret')
-                        or self._find_header_alias(header_columns, 'voltage_source', signal.channel, role='set')
-                    )
-                    continue
-                self.inventory.loc[idx, f'measure_{measure_count}'] = signal.channel
-                self.inventory.loc[idx, f'measure_{measure_count}_alias'] = self._find_header_alias(
-                    header_columns, 'voltage_measure', signal.channel, component='x', harmonic='fh'
-                )
-                if self.inventory.loc[idx, 'type'] == 'IV':
-                    self.inventory.loc[idx, f'idx_measure_{measure_count}'] = self._get_alias_index(
-                        header_columns, self.inventory.loc[idx, f'measure_{measure_count}_alias']
-                    )
-                elif self.inventory.loc[idx, 'type'] == 'VI':
-                    self.inventory.loc[idx, f'idx_measure_{measure_count}'] = self._get_alias_index(
-                        header_columns, self.inventory.loc[idx, f'measure_{measure_count}_alias']
-                    )
-                else:
-                    self.inventory.loc[idx, f'idx_measure_{measure_count}'] = self._get_alias_index(
-                        header_columns, self.inventory.loc[idx, f'measure_{measure_count}_alias']
-                    )
-                measure_count += 1
-        self.inventory.loc[idx, f'idx_temperature'] = self._get_column_index(title_infos, 'temperature')
-        self.inventory.loc[idx, f'idx_field'] = self._get_column_index(title_infos, 'field')
-        self.inventory.loc[idx, f'idx_time'] = self._get_column_index(title_infos, 'elapsed_time')
-
-    @staticmethod
-    def _get_alias_index(header_columns, alias):
-        if alias == '':
-            return ''
-        for column in header_columns:
-            if column.alias == alias:
-                return str(column.idx)
-        return ''
-
     def _read_title(self, idx):
         with open(os.path.join(self.inventory.loc[idx,'filedir'], self.inventory.loc[idx,'filename']+'.dat'), encoding='utf-8', errors='replace') as rf:
             title  = rf.readline()
             title_infos = title.split('\t')
         return title_infos
 
-    def _get_column_index(self, title_infos, tags):
-        tags = check_iter(tags)
-        for idx, title_info in enumerate(title_infos):
-            if all(tag in title_info for tag in tags):
-                return str(idx)
-        return ''
-
-    def _get_temperature(self, idx, infos):
-        for info in infos:
-            if info.startswith('t'):
-                try:
-                    temperature = PhysNum.from_str(info[1:])
-                    self.inventory.loc[idx,'temperature'] = temperature
-                except ValueError:
-                    continue
-            elif info.endswith('K'):
-                try:
-                    temperature = PhysNum.from_str(info[:-1])
-                    self.inventory.loc[idx,'temperature'] = temperature
-                except ValueError:
-                    continue
-
-    def _get_field(self, idx, infos):
-        for info in infos:
-            if info.startswith('f'):
-                try:
-                    field = PhysNum.from_str(info[1:])
-                    self.inventory.loc[idx,'field'] = field
-                except ValueError:
-                    continue
-            elif info.endswith('T'):
-                try:
-                    field = PhysNum.from_str(info[:-1])
-                    self.inventory.loc[idx,'field'] = field
-                except ValueError:
-                    continue
-    
-    def _get_current(self, idx, infos):
-        for info in infos:
-            if info.startswith('ac') or info.startswith('dc'):
-                try:
-                    current = PhysNum.from_str(info[2:-1])
-                    self.inventory.loc[idx,'current'] = current
-                except ValueError:
-                    continue
-            elif info.endswith('A'):
-                try:
-                    current = PhysNum.from_str(info[:-1])
-                    self.inventory.loc[idx,'current'] = current
-                except ValueError:
-                    continue
-    
     def get_blank_lines(self, type):
-        if type == 'IV':
-            temp = self.inventory.loc[(self.inventory['type']=='IV') & ((self.inventory['temperature']=='') | (self.inventory['field']==''))]
-        elif type == 'VI':
-            temp = self.inventory.loc[(self.inventory['type']=='VI') & ((self.inventory['temperature']=='') | (self.inventory['field']==''))]
-        elif type == 'RH':
-            temp = self.inventory.loc[(self.inventory['type']=='RH') & ((self.inventory['temperature']=='') | (self.inventory['current']==''))]
-        elif type == 'RT':
-            temp = self.inventory.loc[(self.inventory['type']=='RT') & ((self.inventory['current']=='') | (self.inventory['field']==''))]
-        else:
+        required = {
+            'IV': ['temperature', 'field'],
+            'VI': ['temperature', 'field'],
+            'RH': ['temperature', 'current'],
+            'RT': ['current', 'field'],
+        }
+        if type not in required:
             raise KeyError(f"Unsupported type keyword {type}.")
-        return temp
-
-    def set_field(self, file_ids, field_value: int|float|str):
-        """
-        set the field value of multiple files to a same value.
-        """
-        self.set_value(file_ids, 'field', field_value)
-
-    def set_temperature(self, file_ids, temperature_value: int|float|str):
-        """
-        set the temperature value of multiple files to a same value.
-        """
-        self.set_value(file_ids, 'temperature', temperature_value)
-
-    def set_current(self, file_ids, current_value: int|float|str):
-        """
-        set the current value of multiple files to a same value.
-        """
-        self.set_value(file_ids, 'current', current_value)
-    
-    def set_value(self, file_ids, key, value, string=False):
-        if isinstance(value, int|float):
-            value = str(value)
-        rows = self._rows_from_file_ids(file_ids)
-        for row in rows:
-            if string:
-                self.inventory.loc[row, key] = value
-            else:
-                try:
-                    self.inventory.loc[row, key] = PhysNum.from_str(value)
-                except ValueError:
-                    print(f"Can't convert {value} into a valid number.")
-
-    def get_value(self, key, file_ids, col, start=0, end=None):
-        rows = self._rows_from_file_ids(file_ids)
-        for row in rows:
-            info = self.inventory.loc[row, 'filename'].split('_')[col]
-            if end is None:
-                new_element = info[start:]
-            else:
-                new_element = info[start:end]
-            try:
-                self.inventory.loc[row, key] = PhysNum.from_str(new_element)
-            except ValueError:
-                print(f"{row}: Can't convert {info} into a valid number.")
+        rows = []
+        for idx in self.inventory.index[self.inventory['type'] == type]:
+            record = self.record(self.inventory.loc[idx, 'file_id'])
+            if any(key not in record.conditions for key in required[type]):
+                rows.append(idx)
+        return self.inventory.loc[rows]
 
     def save_inventory(self, filedir=None):
         if filedir is None:
             temppath = os.getcwd()
             filedir = os.path.join(temppath, 'data_inventory')
-            if not os.path.exists(filedir):
-                os.makedirs(filedir)
+        if not os.path.exists(filedir):
+            os.makedirs(filedir)
         filepath = os.path.join(filedir, 'data_inventory.json')
         """if os.path.exists(filepath):
             raise FileExistsError("Data inventory file already exists, can't override it.")"""
         self.inventory.astype(str).to_json(filepath, orient='records',lines=True)
+        self._inventory_file_path = filepath
     
     def add_inventory(self, filedir=None):
         if filedir is None:
@@ -840,20 +820,82 @@ class DataInventory():
     def get_lastest_folder(self):
         return self.inventory['filedir'].iloc[-1]
     
-    def set_tag(self, file_ids, tags):
-        rows = self._rows_from_file_ids(file_ids)
+    def set_tag(self, file_ids, tags, reason=''):
+        file_ids = check_iter(file_ids)
         tags = check_iter(tags)
-        for row, tag in zip(rows, tags):
-            self.inventory.loc[row, 'tag'] = tag
+        if len(tags) == 1 and len(file_ids) > 1:
+            tags = tags * len(file_ids)
+        for file_id, tag in zip(file_ids, tags):
+            self.set_record_tag(file_id, tag, reason=reason)
     
+    @staticmethod
+    def _condition_text(condition):
+        if condition is None:
+            return []
+        return [
+            str(condition.value),
+            f'{condition.value}{condition.unit}',
+            str(condition.alias),
+            str(condition.unit),
+            str(condition.source),
+            str(condition.kind),
+        ]
+
+    @classmethod
+    def _condition_matches(cls, condition, expected):
+        if condition is None:
+            return False
+        if isinstance(expected, dict):
+            for key, value in expected.items():
+                if not hasattr(condition, key):
+                    return False
+                if str(getattr(condition, key)).lower() != str(value).lower():
+                    return False
+            return True
+        expected_text = str(expected).lower()
+        return any(text.lower() == expected_text for text in cls._condition_text(condition))
+
+    def _record_mask(self, matcher):
+        result = []
+        for idx in self.inventory.index:
+            file_id = self.inventory.loc[idx, 'file_id']
+            result.append(bool(matcher(self.record(file_id), idx)))
+        return pd.Series(result, index=self.inventory.index)
+
     def get(self, **kwargs):
         tempinventory = self.inventory
+        record_filters = {'has', 'has_alias', 'has_measure', 'has_role', 'condition'}
+        valid_keys = set(self.inventory.columns) | record_filters
+        unknown = set(kwargs) - valid_keys
+        if unknown:
+            raise KeyError(f"Unknown DataInventory filter key(s): {', '.join(sorted(unknown))}.")
         for key, value in kwargs.items():
             if key in self.inventory.columns:
                 tempinventory = tempinventory.loc[tempinventory[key]==value]
-            if key == 'has':
-                tempinventory = tempinventory.loc[tempinventory['filename'].str.contains(value)]
-        return DataInventory(tempinventory)
+            elif key == 'has':
+                tempinventory = tempinventory.loc[
+                    tempinventory['filename'].str.contains(str(value), regex=False, na=False)
+                ]
+            elif key == 'has_alias':
+                mask = self._record_mask(lambda record, idx: value in record.columns)
+                tempinventory = tempinventory.loc[tempinventory.index.intersection(mask[mask].index)]
+            elif key == 'has_measure':
+                mask = self._record_mask(lambda record, idx: value in record.roles.get('measures', []))
+                tempinventory = tempinventory.loc[tempinventory.index.intersection(mask[mask].index)]
+            elif key == 'has_role':
+                role, alias = value
+                mask = self._record_mask(lambda record, idx: alias in record.roles.get(role, []))
+                tempinventory = tempinventory.loc[tempinventory.index.intersection(mask[mask].index)]
+            elif key == 'condition':
+                if not isinstance(value, dict):
+                    raise TypeError("condition filter must be a dict, for example condition={'temperature': '40K'}.")
+                for condition_key, expected in value.items():
+                    mask = self._record_mask(
+                        lambda record, idx, condition_key=condition_key, expected=expected:
+                            self._condition_matches(record.conditions.get(condition_key), expected)
+                    )
+                    tempinventory = tempinventory.loc[tempinventory.index.intersection(mask[mask].index)]
+        return DataInventory(tempinventory, self._inventory_file_path)
 
     def drop(self, file_ids):
         rows = self._rows_from_file_ids(file_ids)
@@ -863,7 +905,7 @@ class DataInventory():
     
     def select(self, file_ids):
         rows = self._rows_from_file_ids(file_ids)
-        return DataInventory(self.inventory.loc[rows,:])
+        return DataInventory(self.inventory.loc[rows,:], self._inventory_file_path)
     
     def __repr__(self) -> str:
         return "DataInventory Instance"
