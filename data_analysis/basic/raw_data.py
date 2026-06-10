@@ -9,15 +9,16 @@ from data_analysis.general.column_alias import parse_header_columns
 from data_analysis.quantity import PhysNum, PhysVar, PhysUnit, Scale
 
 class RawData():
-    def __init__(self, raw_data: pd.DataFrame) -> None:
+    def __init__(self, raw_data: pd.DataFrame, record=None) -> None:
         self.data = raw_data
+        self._inventory_record = record
         self._trim_columns()
         self._create_columns()
 
     @classmethod
-    def from_file(cls, filepath, filename, title_line=0, data_line=1, dialect=None):
+    def from_file(cls, filepath, filename, title_line=0, data_line=1, dialect=None, record=None):
         data = read_data(filepath, filename, title_line, data_line, dialect)
-        return cls(data)
+        return cls(data, record=record)
 
     def del_column(self, cols, inverse=False, key=False):
         tempcols = check_iter(cols)
@@ -49,10 +50,9 @@ class RawData():
         #self.data.columns = column_keys
 
     def _create_columns(self):
-        units = [PhysUnit.from_str(column_key.split('(')[1].split(')')[0].strip(' ')) for column_key in self.data.columns]
-        #units = map(PhysUnit.from_str, units)
-        variables = [unit._var for unit in units]
         parsed_columns = parse_header_columns(self.data.columns)
+        units = [self._unit_from_parsed_column(column) for column in parsed_columns]
+        variables = [unit._var for unit in units]
         #print(units, variables)
         self._columns = {
             'full': list(self.data.columns),
@@ -70,6 +70,45 @@ class RawData():
         }
         #print(self._columns)
         self._columns = pd.DataFrame(self._columns)
+        self._apply_inventory_record_columns()
+
+    @staticmethod
+    def _unit_from_parsed_column(column):
+        unit = column.unit
+        if unit == '' and column.kind == 'time':
+            unit = 's'
+        if unit == '':
+            unit = 'a.u.'
+        try:
+            return PhysUnit.from_str(unit)
+        except ValueError:
+            return PhysUnit.from_str('a.u.')
+
+    def _apply_inventory_record_columns(self):
+        if self._inventory_record is None:
+            return
+        columns = getattr(self._inventory_record, 'columns', None)
+        if not columns:
+            return
+        editable_fields = ['alias', 'kind', 'channel', 'role', 'component', 'harmonic']
+        for column in columns.values():
+            column_position = column.get('idx') if isinstance(column, dict) else getattr(column, 'idx', None)
+            try:
+                column_position = int(column_position)
+            except (TypeError, ValueError):
+                continue
+            if column_position not in self._columns.index:
+                continue
+            for field in editable_fields:
+                value = column.get(field) if isinstance(column, dict) else getattr(column, field, '')
+                self._columns.loc[column_position, field] = value
+            unit = column.get('unit') if isinstance(column, dict) else getattr(column, 'unit', '')
+            if unit:
+                try:
+                    self._columns.loc[column_position, 'unit'] = PhysUnit.from_str(unit)
+                    self._columns.loc[column_position, 'variable'] = self._columns.loc[column_position, 'unit']._var
+                except ValueError:
+                    pass
 
     def set_label(self, col, new_label):
         self._columns.loc[col, 'label'] = new_label
@@ -96,9 +135,9 @@ class RawData():
                 temp_columns['unit']= PhysUnit.from_str(column_key.split('(')[1].split(')')[0].strip(' '))
                 temp_columns['variable'] = temp_columns['unit']._var
                 temp_columns['short'] = column_key.split('(')[0].strip(' ')
-        for idx in self._columns.index:
-            if (self._columns.loc[idx, 'full'] not in self.data.columns) and (self._columns.loc[idx, 'short'] not in self.data.columns):
-                drop_list.append(idx)
+        for column_position in self._columns.index:
+            if (self._columns.loc[column_position, 'full'] not in self.data.columns) and (self._columns.loc[column_position, 'short'] not in self.data.columns):
+                drop_list.append(column_position)
         if len(temp_columns):
             temp_columns = pd.DataFrame(temp_columns)
             #print(temp_columns)
@@ -110,11 +149,11 @@ class RawData():
             self._columns = self._columns.fillna('')
     
     def _verify_columns(self):
-        for idx in self._columns.index:
-            full_unit = self._columns.loc[idx, 'full'].split('(')[1].split(')')[0].strip(' ')
-            unit_unit = str(self._columns.loc[idx, 'unit'])
+        for column_position in self._columns.index:
+            full_unit = self._columns.loc[column_position, 'full'].split('(')[1].split(')')[0].strip(' ')
+            unit_unit = str(self._columns.loc[column_position, 'unit'])
             if full_unit != unit_unit:
-                self._columns.loc[idx, 'full'] = self._columns.loc[idx, 'full'].split('(')[0] + f"({unit_unit})"
+                self._columns.loc[column_position, 'full'] = self._columns.loc[column_position, 'full'].split('(')[0] + f"({unit_unit})"
         self.data.columns = self._columns['full']
 
     @property
@@ -155,7 +194,7 @@ class RawData():
         cols = self._resolve_cols(cols)
         #keys = self._get_keys(cols)
         new_scale = Scale.from_prefix(new_scale)
-        for idx, col in enumerate(cols):
+        for column_count, col in enumerate(cols):
             self.data.iloc[:,col] = self.data.iloc[:,col] / (new_scale-self._columns['unit'][col].scale).ratio
             #print(str(new_scale.scale)+str(self._columns['unit'][col]))
             self.set_unit(col, str(new_scale.scale)+self._columns['unit'][col]._var.unit)
@@ -269,30 +308,30 @@ class RawData():
         skeys['xmax'] = kwargs.get('xmax')
         skeys['ymin'] = kwargs.get('ymin')
         skeys['ymax'] = kwargs.get('ymax')
-        rows = self.data.index
+        data_positions = self.data.index
         if skeys['mask_ol'] is not None:
             if skeys['ol_threshold'] is None:
                 skeys['ol_threshold'] = 1e20
                 kwargs.pop('ol_threshold')
-            rows = self._check_limit(ycol, skeys['ol_threshold'], '<', rows)
-            rows = self._check_limit(xcol, skeys['ol_threshold'], '<', rows)
+            data_positions = self._check_limit(ycol, skeys['ol_threshold'], '<', data_positions)
+            data_positions = self._check_limit(xcol, skeys['ol_threshold'], '<', data_positions)
             kwargs.pop('mask_ol')
         if skeys['ignore'] is not None:
             skeys['ignore'] = check_iter(skeys['ignore'])
             for ign in skeys['ignore']:
-                rows = rows.drop(ign)
+                data_positions = data_positions.drop(ign)
             kwargs.pop('ignore')
         if skeys['xmin'] is not None:
-            rows = self._check_limit(xcol, skeys['xmin'], '>', rows)
+            data_positions = self._check_limit(xcol, skeys['xmin'], '>', data_positions)
             kwargs.pop('xmin')
         if skeys['xmax'] is not None:
-            rows = self._check_limit(xcol, skeys['xmax'], '<', rows)
+            data_positions = self._check_limit(xcol, skeys['xmax'], '<', data_positions)
             kwargs.pop('xmax')
         if skeys['ymin'] is not None:
-            rows = self._check_limit(ycol, skeys['ymin'], '>', rows)
+            data_positions = self._check_limit(ycol, skeys['ymin'], '>', data_positions)
             kwargs.pop('ymin')
         if skeys['ymax'] is not None:
-            rows = self._check_limit(ycol, skeys['ymax'], '<', rows)
+            data_positions = self._check_limit(ycol, skeys['ymax'], '<', data_positions)
             kwargs.pop('ymax')
         for skey in supported_kwargs:
             try:
@@ -303,7 +342,7 @@ class RawData():
         #print(kwargs)
         xcol_title = self.columns.loc[xcol, 'full']
         ycol_title = self.columns.loc[ycol, 'full']
-        ax.plot(self.data.loc[rows, xcol_title]+xshift, self.data.loc[rows, ycol_title]+yshift, **kwargs)
+        ax.plot(self.data.loc[data_positions, xcol_title]+xshift, self.data.loc[data_positions, ycol_title]+yshift, **kwargs)
 
     def plot_xy(self, ax, xcol, ycol, **kwargs):
         label = kwargs.get('label')
@@ -361,7 +400,7 @@ class RawData():
         zero_index = self.data.loc[self.data.iloc[:,xcol]==0].index
         max_index = self.data.loc[self.data.iloc[:,xcol]==self.data.iloc[:,xcol].max()].index
         min_index = self.data.loc[self.data.iloc[:,xcol]==self.data.iloc[:,xcol].min()].index
-        #print(idx, zero_index, max_index, min_index)
+        #print(zero_index, max_index, min_index)
         # there is a potential bug here, if the index is not ordered number, then the syntax below will cause a bug!
         if len(zero_index)==3:
             middle_zero = zero_index[1]
@@ -469,12 +508,12 @@ class RawData():
             prefix = ''
         if suffix is None:
             suffix = ''
-        for idx,col in enumerate(cols):
+        for column_count, col in enumerate(cols):
             if autolabel:
                 templabel = self._columns.loc[col,'short'].split('_')[-1]
                 templabel = prefix+templabel+suffix
             else:
-                templabel = prefix+labels[idx]+suffix
+                templabel = prefix+labels[column_count]+suffix
             self.set_label(col, templabel)
     
     def cal_res(self, colv, current, key='res', unit='Ohm', label=None):
@@ -584,11 +623,11 @@ class RawData():
         else:
             raise ValueError(f"Can't find {label} in the columns!")
     
-    def _check_limit(self, col, limit, relation, rows=None):
-        if rows is None:
+    def _check_limit(self, col, limit, relation, data_positions=None):
+        if data_positions is None:
             tempdata = self.data
         else:
-            tempdata = self.data.loc[rows,:]
+            tempdata = self.data.loc[data_positions,:]
         if relation == '>':
             after_rows = tempdata.loc[tempdata.iloc[:,col]>limit].index
         elif relation == '<':

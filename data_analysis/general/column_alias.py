@@ -40,9 +40,9 @@ def parse_header_column(idx, raw_header):
     if name == 'timestamp':
         return HeaderColumn(idx, raw_header, 'time', 'time', unit)
     if name == 'temperature':
-        return HeaderColumn(idx, raw_header, 'temp', 'temperature', unit)
+        return HeaderColumn(idx, raw_header, 'tmeas', 'temperature_measured', unit or 'K')
     if name == 'field':
-        return HeaderColumn(idx, raw_header, 'field', 'field', unit)
+        return HeaderColumn(idx, raw_header, 'fmeas', 'field_measured', unit or 'T')
 
     match = _CURRENT_SOURCE_RE.match(name)
     if match:
