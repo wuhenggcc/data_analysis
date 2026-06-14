@@ -14,7 +14,8 @@ setup(
     install_requires=[
         "numpy",
         "pandas",
-        "scipy"
+        "scipy",
+        "matplotlib",
     ],
     python_requires=">=3.10",
     classifiers=[

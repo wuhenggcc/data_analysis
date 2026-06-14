@@ -18,22 +18,15 @@ def read_data(filepath, filename, title_line = 0, data_line = 1, dialect=None):
             if line_num == title_line:
                 line_infos = line.split(dialect)
                 line_infos = [line_info.strip(' ').strip('\n') for line_info in line_infos]
-                try:
-                    line_infos = line_infos.remove('\n')
-                    line_infos = line_infos.remove('')
-                except ValueError:
-                    pass
+                line_infos = [line_info for line_info in line_infos if line_info]
                 for line_info in line_infos:
                     raw_data[line_info] = []
                 #print(line_infos)
             elif line_num >= data_line:
                 line_contents = line.split(dialect)
                 #print(line_num, line)
-                try:
-                    line_contents = line_contents.remove('\n')
-                    line_contents = line_contents.remove('')
-                except ValueError:
-                    pass
+                line_contents = [line_content.strip(' ').strip('\n') for line_content in line_contents]
+                line_contents = [line_content for line_content in line_contents if line_content]
                 for idx, line_content in enumerate(line_contents):
                     raw_data[line_infos[idx]].append(float(line_content))
             line = rf.readline()

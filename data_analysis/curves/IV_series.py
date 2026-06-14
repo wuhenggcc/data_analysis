@@ -62,6 +62,9 @@ class IVSeries(AbDataSeries):
         for count in range(1,4):
             if self.measure in self.ds.loc[idx, f'measure_{count}']:
                 colv = self.ds.loc[idx, f'idx_measure_{count}']
+                break
+        else:
+            raise KeyError(f"Can't find measure {self.measure} in row {idx}.")
         return colv
 
     def plot_all(self, picname=None, rescale=True):

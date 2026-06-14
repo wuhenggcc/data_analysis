@@ -113,7 +113,7 @@ class PhysVar():
     @classmethod
     def from_var(cls, var_str):
         if var_str in PhysVar._var_map['variable'].values:
-            temp_idx = PhysVar._var_map.loc[PhysVar._var_map['variable']==var_str].index[0].item()
+            temp_idx = PhysVar._var_map.loc[PhysVar._var_map['variable']==var_str].index[0]
             return cls(temp_idx)
         else:
             raise ValueError(f"Can't convert {var_str} to PhysVar, only support [{PhysVar._var_map['variable'].values}]")
@@ -121,7 +121,7 @@ class PhysVar():
     @classmethod
     def from_abvar(cls, abvar_str):
         if abvar_str in PhysVar._var_map['abbr'].values:
-            temp_idx = PhysVar._var_map.loc[PhysVar._var_map['abbr']==abvar_str].index.item()
+            temp_idx = PhysVar._var_map.loc[PhysVar._var_map['abbr']==abvar_str].index[0]
             return cls(temp_idx)
         else:
             raise ValueError(f"Can't convert {abvar_str} to PhysVar, only support [{PhysVar._var_map['abbr'].values}]")
@@ -129,7 +129,7 @@ class PhysVar():
     @classmethod
     def from_unit(cls, unit_str):
         if unit_str in PhysVar._var_map['unit'].values:
-            temp_idx = PhysVar._var_map.loc[PhysVar._var_map['unit']==unit_str].index[0].item()
+            temp_idx = PhysVar._var_map.loc[PhysVar._var_map['unit']==unit_str].index[0]
             #print(temp_idx)
             return cls(temp_idx)
         else:
@@ -281,6 +281,9 @@ class PhysNum():
         return cls(temp_value, temp_scale)
     
     def auto_scale(self):
+        if self._value == 0:
+            self._get_real_value()
+            return
         current_index = self._scale.index
         while abs(self._value) >= 100:
             self._value /= 1000
