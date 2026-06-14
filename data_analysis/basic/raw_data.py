@@ -5,8 +5,74 @@ import matplotlib.font_manager as fm
 import os
 
 from data_analysis.general import (axes_default, check_iter, linear_fit, read_data, check_fig_ax)
-from data_analysis.general.column_alias import parse_header_columns
+from data_analysis.general.column_alias import parse_header_column, parse_header_columns
 from data_analysis.quantity import PhysNum, PhysVar, PhysUnit, Scale
+
+class RawDataColumn():
+    def __init__(self, series, unit: PhysUnit, name=None) -> None:
+        self.series = series
+        self.unit = unit
+        self.variable = unit._var
+        self.name = name
+
+    def _check_dimension(self, other):
+        if self.unit.dimension != other.unit.dimension:
+            raise TypeError(f"Can't calculate between different units ({self.unit}, {other.unit})")
+
+    def _other_as_self_scale(self, other):
+        self._check_dimension(other)
+        ratio = other.unit.scale.ratio / self.unit.scale.ratio
+        return other.series * ratio
+
+    def _binary_scalar(self, other, operator):
+        if operator == 'add':
+            return RawDataColumn(self.series + other, self.unit, self.name)
+        if operator == 'sub':
+            return RawDataColumn(self.series - other, self.unit, self.name)
+        if operator == 'mul':
+            return RawDataColumn(self.series * other, self.unit, self.name)
+        if operator == 'truediv':
+            return RawDataColumn(self.series / other, self.unit, self.name)
+        return NotImplemented
+
+    def __add__(self, other):
+        if isinstance(other, RawDataColumn):
+            return RawDataColumn(self.series + self._other_as_self_scale(other), self.unit)
+        if isinstance(other, int|float):
+            return self._binary_scalar(other, 'add')
+        return NotImplemented
+
+    def __sub__(self, other):
+        if isinstance(other, RawDataColumn):
+            return RawDataColumn(self.series - self._other_as_self_scale(other), self.unit)
+        if isinstance(other, int|float):
+            return self._binary_scalar(other, 'sub')
+        return NotImplemented
+
+    def __mul__(self, other):
+        if isinstance(other, RawDataColumn):
+            return RawDataColumn(self.series * other.series, self.unit * other.unit)
+        if isinstance(other, int|float):
+            return self._binary_scalar(other, 'mul')
+        return NotImplemented
+
+    def __truediv__(self, other):
+        if isinstance(other, RawDataColumn):
+            return RawDataColumn(self.series / other.series, self.unit / other.unit)
+        if isinstance(other, int|float):
+            return self._binary_scalar(other, 'truediv')
+        return NotImplemented
+
+    def __radd__(self, other):
+        return self.__add__(other)
+
+    def __rsub__(self, other):
+        if isinstance(other, int|float):
+            return RawDataColumn(other - self.series, self.unit, self.name)
+        return NotImplemented
+
+    def __rmul__(self, other):
+        return self.__mul__(other)
 
 class RawData():
     def __init__(self, raw_data: pd.DataFrame, record=None) -> None:
@@ -159,6 +225,94 @@ class RawData():
     @property
     def columns(self):
         return self._columns
+
+    def __getitem__(self, col):
+        if isinstance(col, (list, tuple, slice)):
+            raise TypeError("RawData expression access only supports a single column.")
+        column_position = self._resolve_col(col)
+        column_key = self._columns.loc[column_position, 'full']
+        return RawDataColumn(
+            self.data.loc[:, column_key],
+            self._columns.loc[column_position, 'unit'],
+            column_key,
+        )
+
+    def __setitem__(self, key, value):
+        key = str(key).strip()
+        parsed_key = parse_header_column(len(self.data.columns), key)
+        target_unit = PhysUnit.from_str(parsed_key.unit) if parsed_key.unit else None
+
+        if isinstance(value, RawDataColumn):
+            if target_unit is None:
+                target_unit = value.unit
+                new_values = value.series
+            else:
+                new_values = self._rescale_series_to_unit(value, target_unit)
+        else:
+            if target_unit is None:
+                target_unit = PhysUnit.from_str('a.u.')
+            new_values = self._assignment_series(value)
+
+        if parsed_key.unit:
+            full_key = key
+        else:
+            full_key = f"{key} ({target_unit})"
+        self._assign_data_column(key, full_key, new_values)
+        self._set_or_add_column_metadata(full_key, target_unit)
+
+    def _assignment_series(self, value):
+        if isinstance(value, pd.Series):
+            return value
+        if np.isscalar(value):
+            return pd.Series([value] * len(self.data.index), index=self.data.index)
+        return pd.Series(value, index=self.data.index)
+
+    @staticmethod
+    def _rescale_series_to_unit(column, target_unit):
+        if column.unit.dimension != target_unit.dimension:
+            raise TypeError(f"Can't assign {column.unit} values to {target_unit}.")
+        ratio = column.unit.scale.ratio / target_unit.scale.ratio
+        return column.series * ratio
+
+    def _assign_data_column(self, key, full_key, values):
+        try:
+            column_position = self._resolve_col(key)
+        except KeyError:
+            column_position = None
+        if column_position is not None:
+            old_full_key = self._columns.loc[column_position, 'full']
+            if old_full_key != full_key:
+                self.data = self.data.rename(columns={old_full_key: full_key})
+        self.data.loc[:, full_key] = values
+
+    def _set_or_add_column_metadata(self, full_key, unit):
+        parsed_column = parse_header_column(len(self._columns), full_key)
+        short_key = full_key.split('(')[0].strip()
+        row = {
+            'full': full_key,
+            'short': short_key,
+            'alias': parsed_column.alias,
+            'kind': parsed_column.kind,
+            'channel': parsed_column.channel,
+            'role': parsed_column.role,
+            'component': parsed_column.component,
+            'harmonic': parsed_column.harmonic,
+            'unit': unit,
+            'variable': unit._var,
+            'label': '',
+            'color': '',
+        }
+        if full_key in self._columns['full'].values:
+            column_position = self._columns.loc[self._columns['full']==full_key].index[0]
+            for column_key, column_value in row.items():
+                self._columns.loc[column_position, column_key] = column_value
+        elif short_key in self._columns['short'].values:
+            column_position = self._columns.loc[self._columns['short']==short_key].index[0]
+            for column_key, column_value in row.items():
+                self._columns.loc[column_position, column_key] = column_value
+        else:
+            self._columns = pd.concat([self._columns, pd.DataFrame([row])], ignore_index=True)
+        self._verify_columns()
 
     def _resolve_col(self, col):
         if isinstance(col, str):
