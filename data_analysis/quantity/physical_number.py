@@ -1,5 +1,265 @@
-import pandas as pd
 import os
+import re
+from dataclasses import dataclass
+
+import pandas as pd
+
+
+@dataclass(frozen=True)
+class UnitDimension:
+    powers: tuple[int, int, int, int, int, int, int]
+
+    def __post_init__(self):
+        if len(self.powers) != 7:
+            raise ValueError("UnitDimension needs seven SI base powers.")
+
+    def __mul__(self, other):
+        if not isinstance(other, UnitDimension):
+            return NotImplemented
+        return UnitDimension(tuple(left + right for left, right in zip(self.powers, other.powers)))
+
+    def __truediv__(self, other):
+        if not isinstance(other, UnitDimension):
+            return NotImplemented
+        return UnitDimension(tuple(left - right for left, right in zip(self.powers, other.powers)))
+
+
+DIMENSIONLESS = UnitDimension((0, 0, 0, 0, 0, 0, 0))
+LENGTH = UnitDimension((1, 0, 0, 0, 0, 0, 0))
+MASS = UnitDimension((0, 1, 0, 0, 0, 0, 0))
+TIME = UnitDimension((0, 0, 1, 0, 0, 0, 0))
+CURRENT = UnitDimension((0, 0, 0, 1, 0, 0, 0))
+TEMPERATURE = UnitDimension((0, 0, 0, 0, 1, 0, 0))
+AMOUNT = UnitDimension((0, 0, 0, 0, 0, 1, 0))
+LUMINOUS_INTENSITY = UnitDimension((0, 0, 0, 0, 0, 0, 1))
+
+
+COMMON_UNIT_REGISTRY = {
+    "m": {
+        "variable": "length",
+        "abbr": "l",
+        "unit": "m",
+        "latex": "m",
+        "dimension": LENGTH,
+    },
+    "kg": {
+        "variable": "mass",
+        "abbr": "m",
+        "unit": "kg",
+        "latex": "kg",
+        "dimension": MASS,
+    },
+    "g": {
+        "variable": "mass",
+        "abbr": "m",
+        "unit": "g",
+        "latex": "g",
+        "dimension": MASS,
+    },
+    "s": {
+        "variable": "time",
+        "abbr": "t",
+        "unit": "s",
+        "latex": "s",
+        "dimension": TIME,
+    },
+    "sec": {
+        "variable": "time",
+        "abbr": "t",
+        "unit": "sec",
+        "latex": "s",
+        "dimension": TIME,
+    },
+    "A": {
+        "variable": "current",
+        "abbr": "I",
+        "unit": "A",
+        "latex": "A",
+        "dimension": CURRENT,
+    },
+    "K": {
+        "variable": "temperature",
+        "abbr": "T",
+        "unit": "K",
+        "latex": "K",
+        "dimension": TEMPERATURE,
+    },
+    "mol": {
+        "variable": "amount",
+        "abbr": "n",
+        "unit": "mol",
+        "latex": "mol",
+        "dimension": AMOUNT,
+    },
+    "cd": {
+        "variable": "luminous_intensity",
+        "abbr": "Iv",
+        "unit": "cd",
+        "latex": "cd",
+        "dimension": LUMINOUS_INTENSITY,
+    },
+    "%": {
+        "variable": "ratio",
+        "abbr": "%",
+        "unit": "%",
+        "latex": "\\%",
+        "dimension": DIMENSIONLESS,
+    },
+    "a.u.": {
+        "variable": "a.u.",
+        "abbr": "au",
+        "unit": "a.u.",
+        "latex": "",
+        "dimension": DIMENSIONLESS,
+    },
+    "deg": {
+        "variable": "phase",
+        "abbr": "phase",
+        "unit": "deg",
+        "latex": "\\deg",
+        "dimension": DIMENSIONLESS,
+    },
+    "deg.": {
+        "variable": "phase",
+        "abbr": "phase",
+        "unit": "deg.",
+        "latex": "\\deg",
+        "dimension": DIMENSIONLESS,
+    },
+    "Hz": {
+        "variable": "frequency",
+        "abbr": "f",
+        "unit": "Hz",
+        "latex": "Hz",
+        "dimension": UnitDimension((0, 0, -1, 0, 0, 0, 0)),
+    },
+    "N": {
+        "variable": "force",
+        "abbr": "F",
+        "unit": "N",
+        "latex": "N",
+        "dimension": UnitDimension((1, 1, -2, 0, 0, 0, 0)),
+    },
+    "Pa": {
+        "variable": "pressure",
+        "abbr": "P",
+        "unit": "Pa",
+        "latex": "Pa",
+        "dimension": UnitDimension((-1, 1, -2, 0, 0, 0, 0)),
+    },
+    "J": {
+        "variable": "energy",
+        "abbr": "E",
+        "unit": "J",
+        "latex": "J",
+        "dimension": UnitDimension((2, 1, -2, 0, 0, 0, 0)),
+    },
+    "W": {
+        "variable": "power",
+        "abbr": "P",
+        "unit": "W",
+        "latex": "W",
+        "dimension": UnitDimension((2, 1, -3, 0, 0, 0, 0)),
+    },
+    "C": {
+        "variable": "charge",
+        "abbr": "Q",
+        "unit": "C",
+        "latex": "C",
+        "dimension": UnitDimension((0, 0, 1, 1, 0, 0, 0)),
+    },
+    "V": {
+        "variable": "voltage",
+        "abbr": "V",
+        "unit": "V",
+        "latex": "V",
+        "dimension": UnitDimension((2, 1, -3, -1, 0, 0, 0)),
+    },
+    "Ohm": {
+        "variable": "resistance",
+        "abbr": "R",
+        "unit": "Ohm",
+        "latex": "\\Omega",
+        "dimension": UnitDimension((2, 1, -3, -2, 0, 0, 0)),
+    },
+    "F": {
+        "variable": "capacitance",
+        "abbr": "C",
+        "unit": "F",
+        "latex": "F",
+        "dimension": UnitDimension((-2, -1, 4, 2, 0, 0, 0)),
+    },
+    "H": {
+        "variable": "inductance",
+        "abbr": "L",
+        "unit": "H",
+        "latex": "H",
+        "dimension": UnitDimension((2, 1, -2, -2, 0, 0, 0)),
+    },
+    "S": {
+        "variable": "conductance",
+        "abbr": "G",
+        "unit": "S",
+        "latex": "S",
+        "dimension": UnitDimension((-2, -1, 3, 2, 0, 0, 0)),
+    },
+    "Wb": {
+        "variable": "magnetic_flux",
+        "abbr": "Phi",
+        "unit": "Wb",
+        "latex": "Wb",
+        "dimension": UnitDimension((2, 1, -2, -1, 0, 0, 0)),
+    },
+    "T": {
+        "variable": "field",
+        "abbr": "B",
+        "unit": "T",
+        "latex": "T",
+        "dimension": UnitDimension((0, 1, -2, -1, 0, 0, 0)),
+    },
+    "Oe": {
+        "variable": "field",
+        "abbr": "B",
+        "unit": "Oe",
+        "latex": "Oe",
+        "dimension": UnitDimension((-1, 0, 0, 1, 0, 0, 0)),
+    },
+}
+
+
+CANONICAL_UNIT_BY_DIMENSION = {
+    DIMENSIONLESS: "a.u.",
+    LENGTH: "m",
+    MASS: "kg",
+    TIME: "s",
+    CURRENT: "A",
+    TEMPERATURE: "K",
+    AMOUNT: "mol",
+    LUMINOUS_INTENSITY: "cd",
+}
+for unit in ("Hz", "N", "Pa", "J", "W", "C", "V", "Ohm", "F", "H", "S", "Wb", "T"):
+    CANONICAL_UNIT_BY_DIMENSION[COMMON_UNIT_REGISTRY[unit]["dimension"]] = unit
+
+
+def _build_var_map(path):
+    var_map = pd.read_json(path, orient='records', lines=True)
+    var_map["dimension"] = [COMMON_UNIT_REGISTRY.get(unit, {}).get("dimension") for unit in var_map["unit"]]
+    known_units = set(var_map["unit"].values)
+    new_rows = [
+        unit_info
+        for unit, unit_info in COMMON_UNIT_REGISTRY.items()
+        if unit not in known_units
+    ]
+    if new_rows:
+        var_map = pd.concat([var_map, pd.DataFrame(new_rows)], ignore_index=True)
+    return var_map
+
+
+def _dimension_to_physvar(dimension):
+    unit = CANONICAL_UNIT_BY_DIMENSION.get(dimension)
+    if unit is None:
+        raise TypeError('Unsupported physical unit calculation!')
+    return PhysVar.from_unit(unit)
 
 class Scale():
     current_directory = os.path.dirname(os.path.abspath(__file__))
@@ -99,7 +359,7 @@ class Scale():
 class PhysVar():
     current_directory = os.path.dirname(os.path.abspath(__file__))
     variable_map_path = os.path.join(current_directory, '..', 'constants', 'variable_map.json')
-    _var_map = pd.read_json(variable_map_path, orient='records', lines=True)
+    _var_map = _build_var_map(variable_map_path)
 
     def __init__(self, idx) -> None:
         self._index = idx
@@ -140,6 +400,7 @@ class PhysVar():
         self._abvar = PhysVar._var_map['abbr'][self._index]
         self._unit = PhysVar._var_map['unit'][self._index]
         self._latex = PhysVar._var_map['latex'][self._index]
+        self._dimension = PhysVar._var_map['dimension'][self._index]
     
     @property
     def var(self):
@@ -156,6 +417,10 @@ class PhysVar():
     @property
     def latex(self):
         return self._latex
+
+    @property
+    def dimension(self):
+        return self._dimension
     
     def __eq__(self, other) -> bool:
         if self._var == other._var:
@@ -164,10 +429,14 @@ class PhysVar():
             return False
     
     def __truediv__(self, other):
-        if self._var == 'voltage' and other._var == 'current':
-            return PhysVar.from_var('resistance')
-        else:
-            raise TypeError('Unsupported physical unit calculation!')
+        if not isinstance(other, PhysVar):
+            return NotImplemented
+        return _dimension_to_physvar(self._dimension / other._dimension)
+
+    def __mul__(self, other):
+        if not isinstance(other, PhysVar):
+            return NotImplemented
+        return _dimension_to_physvar(self._dimension * other._dimension)
     
     def __repr__(self) -> str:
         return self._var
@@ -204,15 +473,36 @@ class PhysUnit():
     def latex(self):
         return self._scale.latex+ ' ' +self._var.latex
 
+    @property
+    def dimension(self):
+        return self._var.dimension
+
     @classmethod
     def from_str(cls, unit_str: str):
+        unit_str = str(unit_str).strip()
         try:
             temp_var = PhysVar.from_unit(unit_str)
             temp_scale = Scale(0)
         except ValueError:
-            temp_scale = Scale.from_prefix(unit_str[0])
-            temp_var = PhysVar.from_unit(unit_str[1:])
+            temp_scale, temp_var = cls._parse_prefixed_unit(unit_str)
         return cls(temp_scale, temp_var)
+
+    @staticmethod
+    def _parse_prefixed_unit(unit_str: str):
+        prefixes = sorted(
+            (prefix for prefix in Scale._scale_map['prefix'].values if prefix),
+            key=len,
+            reverse=True,
+        )
+        units = sorted(PhysVar._var_map['unit'].values, key=len, reverse=True)
+        pattern = (
+            r'^(?P<prefix>' + '|'.join(re.escape(prefix) for prefix in prefixes) + r')'
+            r'(?P<unit>' + '|'.join(re.escape(unit) for unit in units) + r')$'
+        )
+        match = re.fullmatch(pattern, unit_str)
+        if match is None:
+            raise ValueError(f"Can't convert {unit_str} to PhysUnit.")
+        return Scale.from_prefix(match.group('prefix')), PhysVar.from_unit(match.group('unit'))
     
     def __repr__(self) -> str:
         return str(self._scale) + self._var.unit
@@ -232,8 +522,17 @@ class PhysUnit():
             raise ValueError(f"Can't calculate between different variables ({self._var}, {other._var})")
     
     def __truediv__(self, other):
+        if not isinstance(other, PhysUnit):
+            return NotImplemented
         new_scale = self._scale / other._scale
         new_unit = self._var / other._var
+        return PhysUnit(new_scale, new_unit)
+
+    def __mul__(self, other):
+        if not isinstance(other, PhysUnit):
+            return NotImplemented
+        new_scale = self._scale * other._scale
+        new_unit = self._var * other._var
         return PhysUnit(new_scale, new_unit)
 
 class PhysNum():
@@ -300,6 +599,7 @@ class PhysNum():
         ratio_diff = new_scale - self._scale
         self._value /= ratio_diff.ratio
         self._scale = new_scale
+        self._get_real_value()
 
     def output(self, new_scale=None, digits=None, prefix=None, suffix=None) -> str:
         output = PhysNum(self._value, self._scale)
