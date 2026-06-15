@@ -684,19 +684,103 @@ class RawData():
             self.set_label(new_col,label)
     
     def cal_deri(self, xcol, ycol, key=None, unit='Ohm', label=None):
-        try:
-            newunit = self._columns['unit'][ycol]/self._columns['unit'][xcol]
-        except TypeError:
-            newunit = 'a.u.'
-        if key is None:
-            newkey = f'd{ycol}/d{xcol} ({newunit})'
-        else:
-            newkey = key
-        self.data[newkey] = np.gradient(self.data.iloc[:,ycol])/np.gradient(self.data.iloc[:,xcol])
-        self.update_columns()
-        new_col = self.data.columns.get_loc(newkey)
+        return self.derivative(ycol, xcol, key, label)
+
+    def derivative(self, ycol, xcol, result_key=None, label=None):
+        x_position = self._resolve_col(xcol)
+        y_position = self._resolve_col(ycol)
+        x_key = self._columns.loc[x_position, 'full']
+        y_key = self._columns.loc[y_position, 'full']
+        x_short = self._columns.loc[x_position, 'short']
+        y_short = self._columns.loc[y_position, 'short']
+        if result_key is None:
+            result_key = f'd{y_short}_d{x_short}'
+
+        derivative_values = np.gradient(self.data.loc[:, y_key]) / np.gradient(self.data.loc[:, x_key])
+        derivative_series = pd.Series(derivative_values, index=self.data.index)
+        derivative_unit = self._columns.loc[y_position, 'unit'] / self._columns.loc[x_position, 'unit']
+        self[result_key] = RawDataColumn(derivative_series, derivative_unit, result_key)
+        result_col = self._resolve_col(str(result_key).split('(')[0].strip())
         if label is not None:
-            self.set_label(new_col,label)
+            self.set_label(result_col, label)
+        return result_col
+
+    def sweep_runs(self, col, direction="both", tolerance=0, min_points=2):
+        if direction not in ("both", "up", "down"):
+            raise ValueError("direction should be 'both', 'up', or 'down'.")
+        column_position = self._resolve_col(col)
+        column_key = self._columns.loc[column_position, 'full']
+        values = self.data.loc[:, column_key].reset_index(drop=True)
+        if len(values) < 2:
+            return pd.DataFrame(columns=['start', 'end', 'direction', 'n_points', 'x_start', 'x_end'])
+
+        signs = []
+        for diff in values.diff().iloc[1:]:
+            if diff > tolerance:
+                signs.append(1)
+            elif diff < -tolerance:
+                signs.append(-1)
+            else:
+                signs.append(0)
+
+        runs = []
+        current_sign = None
+        start = 0
+        for transition_position, sign in enumerate(signs, start=1):
+            if sign == 0:
+                continue
+            if current_sign is None:
+                current_sign = sign
+                start = transition_position - 1
+                continue
+            if sign != current_sign:
+                self._append_sweep_run(runs, values, start, transition_position - 1, current_sign, min_points)
+                start = transition_position - 1
+                current_sign = sign
+        if current_sign is not None:
+            self._append_sweep_run(runs, values, start, len(values) - 1, current_sign, min_points)
+
+        result = pd.DataFrame(runs, columns=['start', 'end', 'direction', 'n_points', 'x_start', 'x_end'])
+        if direction != "both" and not result.empty:
+            result = result.loc[result['direction']==direction].reset_index(drop=True)
+        return result
+
+    @staticmethod
+    def _append_sweep_run(runs, values, start, end, sign, min_points):
+        n_points = end - start + 1
+        if n_points < min_points:
+            return
+        runs.append({
+            'start': start,
+            'end': end,
+            'direction': 'up' if sign > 0 else 'down',
+            'n_points': n_points,
+            'x_start': values.iloc[start],
+            'x_end': values.iloc[end],
+        })
+
+    def extract_sweep(self, col, direction, tolerance=0, min_points=2, run="all"):
+        runs = self.sweep_runs(col, direction, tolerance, min_points)
+        if runs.empty:
+            return RawData(self.data.iloc[0:0].copy())
+        selected_runs = self._select_sweep_runs(runs, run)
+        positions = []
+        for _, sweep_run in selected_runs.iterrows():
+            positions.extend(range(int(sweep_run['start']), int(sweep_run['end']) + 1))
+        positions = list(dict.fromkeys(positions))
+        return RawData(self.data.iloc[positions, :].copy())
+
+    @staticmethod
+    def _select_sweep_runs(runs, run):
+        if run == "all":
+            return runs
+        if run == "first":
+            return runs.iloc[[0]]
+        if run == "last":
+            return runs.iloc[[-1]]
+        if isinstance(run, int):
+            return runs.iloc[[run]]
+        raise ValueError("run should be 'all', 'first', 'last', or an integer index.")
 
     def export_data(self, filepath, filename):
         if not os.path.exists(filepath):

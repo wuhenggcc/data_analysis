@@ -648,12 +648,7 @@ class DataSet():
         result_short = str(result_key).split('(')[0].strip()
         if idx_key is None:
             idx_key = f"idx_{result_short}"
-        if idx_key not in self.data_set.columns:
-            self.data_set[idx_key] = pd.Series([''] * len(self.data_set.index), index=self.data_set.index, dtype=object)
-        else:
-            self.data_set[idx_key] = self.data_set[idx_key].astype(object)
-        if idx_key not in self._info_columns:
-            self._info_columns.append(idx_key)
+        self._ensure_object_column(idx_key, info=True)
 
         positions = self._positions_from_file_ids(file_ids)
         result_indices = pd.Series(index=positions, dtype=object, name=idx_key)
@@ -674,6 +669,90 @@ class DataSet():
             self.data_set.loc[position, idx_key] = result_col
             result_indices.loc[position] = result_col
         return result_indices
+
+    def apply_raw_derivative(self, result_key, ycol, xcol, file_ids=None, data_key=None, idx_key=None, label=None):
+        if data_key is None:
+            data_key = self.data_key
+        result_short = str(result_key).split('(')[0].strip()
+        if idx_key is None:
+            idx_key = f"idx_{result_short}"
+        self._ensure_object_column(idx_key, info=True)
+
+        positions = self._positions_from_file_ids(file_ids)
+        result_indices = pd.Series(index=positions, dtype=object, name=idx_key)
+        for position in positions:
+            raw_data = self.data_set.loc[position, data_key]
+            context = self._raw_expr_context(position)
+            if not isinstance(raw_data, RawData):
+                raise TypeError(f"Can't apply raw derivative to row {position}{context}: {data_key} is not RawData.")
+            try:
+                result_col = raw_data.derivative(ycol, xcol, result_key, label)
+            except KeyError as exc:
+                raise KeyError(f"Failed to apply raw derivative to row {position}{context}: {exc}") from exc
+            except TypeError as exc:
+                raise TypeError(f"Failed to apply raw derivative to row {position}{context}: {exc}") from exc
+            self.data_set.loc[position, idx_key] = result_col
+            result_indices.loc[position] = result_col
+        return result_indices
+
+    def analyze_raw_sweeps(self, col, file_ids=None, data_key=None, tolerance=0, min_points=2, result_key=None):
+        if data_key is None:
+            data_key = self.data_key
+        if result_key is None:
+            result_key = f"sweeps_{col}"
+        self._ensure_object_column(result_key)
+
+        positions = self._positions_from_file_ids(file_ids)
+        results = pd.Series(index=positions, dtype=object, name=result_key)
+        for position in positions:
+            raw_data = self.data_set.loc[position, data_key]
+            context = self._raw_expr_context(position)
+            if not isinstance(raw_data, RawData):
+                raise TypeError(f"Can't analyze raw sweeps for row {position}{context}: {data_key} is not RawData.")
+            try:
+                sweeps = raw_data.sweep_runs(col, tolerance=tolerance, min_points=min_points)
+            except KeyError as exc:
+                raise KeyError(f"Failed to analyze raw sweeps for row {position}{context}: {exc}") from exc
+            except ValueError as exc:
+                raise ValueError(f"Failed to analyze raw sweeps for row {position}{context}: {exc}") from exc
+            self.data_set.at[position, result_key] = sweeps
+            results.at[position] = sweeps
+        return results
+
+    def extract_raw_sweeps(self, col, direction, file_ids=None, data_key=None, result_data_key=None, tolerance=0, min_points=2, run="all"):
+        if data_key is None:
+            data_key = self.data_key
+        if result_data_key is None:
+            result_data_key = f"{data_key}_{direction}"
+        self._ensure_object_column(result_data_key)
+        self._meta.setdefault('data_keys', [])
+        if result_data_key not in self._meta['data_keys']:
+            self._meta['data_keys'].append(result_data_key)
+
+        positions = self._positions_from_file_ids(file_ids)
+        results = pd.Series(index=positions, dtype=object, name=result_data_key)
+        for position in positions:
+            raw_data = self.data_set.loc[position, data_key]
+            context = self._raw_expr_context(position)
+            if not isinstance(raw_data, RawData):
+                raise TypeError(f"Can't extract raw sweeps for row {position}{context}: {data_key} is not RawData.")
+            try:
+                extracted = raw_data.extract_sweep(col, direction, tolerance, min_points, run)
+            except KeyError as exc:
+                raise KeyError(f"Failed to extract raw sweeps for row {position}{context}: {exc}") from exc
+            except ValueError as exc:
+                raise ValueError(f"Failed to extract raw sweeps for row {position}{context}: {exc}") from exc
+            self.data_set.at[position, result_data_key] = extracted
+            results.at[position] = extracted
+        return results
+
+    def _ensure_object_column(self, key, info=False):
+        if key not in self.data_set.columns:
+            self.data_set[key] = pd.Series([''] * len(self.data_set.index), index=self.data_set.index, dtype=object)
+        else:
+            self.data_set[key] = self.data_set[key].astype(object)
+        if info and key not in self._info_columns:
+            self._info_columns.append(key)
 
     def _raw_expr_context(self, position):
         details = []
