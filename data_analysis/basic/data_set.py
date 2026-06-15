@@ -633,6 +633,56 @@ class DataSet():
         positions = self._positions_from_file_ids(file_ids)
         for position in positions:
             self.data_set.loc[position, self.data_key].set(func, col, item, **kwargs)
+
+    def apply_raw_expr(self, result_key, expr, file_ids=None, data_key=None, idx_key=None, label=None):
+        """
+        Apply a unit-aware RawData expression to selected dataset rows.
+
+        Example:
+            ds.apply_raw_expr("r76-17", lambda rd: rd["v76"] / rd["i16set"])
+        """
+        if not callable(expr):
+            raise TypeError("expr should be callable and accept one RawData instance.")
+        if data_key is None:
+            data_key = self.data_key
+        result_short = str(result_key).split('(')[0].strip()
+        if idx_key is None:
+            idx_key = f"idx_{result_short}"
+        if idx_key not in self.data_set.columns:
+            self.data_set[idx_key] = pd.Series([''] * len(self.data_set.index), index=self.data_set.index, dtype=object)
+        else:
+            self.data_set[idx_key] = self.data_set[idx_key].astype(object)
+        if idx_key not in self._info_columns:
+            self._info_columns.append(idx_key)
+
+        positions = self._positions_from_file_ids(file_ids)
+        result_indices = pd.Series(index=positions, dtype=object, name=idx_key)
+        for position in positions:
+            raw_data = self.data_set.loc[position, data_key]
+            context = self._raw_expr_context(position)
+            if not isinstance(raw_data, RawData):
+                raise TypeError(f"Can't apply raw expression to row {position}{context}: {data_key} is not RawData.")
+            try:
+                raw_data[result_key] = expr(raw_data)
+                result_col = raw_data._resolve_col(result_short)
+                if label is not None:
+                    raw_data.set_label(result_col, label)
+            except KeyError as exc:
+                raise KeyError(f"Failed to apply raw expression to row {position}{context}: {exc}") from exc
+            except TypeError as exc:
+                raise TypeError(f"Failed to apply raw expression to row {position}{context}: {exc}") from exc
+            self.data_set.loc[position, idx_key] = result_col
+            result_indices.loc[position] = result_col
+        return result_indices
+
+    def _raw_expr_context(self, position):
+        details = []
+        for key in ('file_id', 'filename'):
+            if key in self.data_set.columns:
+                details.append(f"{key}={self.data_set.loc[position, key]}")
+        if not details:
+            return ''
+        return " (" + ", ".join(details) + ")"
     
     def show_legend(self, ax, **kwargs):
         frameon = kwargs.get('frameon')
