@@ -63,6 +63,16 @@ class TestRawDataUnitOps(unittest.TestCase):
         col = rd._resolve_col("half_voltage")
         self.assertEqual(str(rd.columns.loc[col, "unit"]), "mV")
 
+    def test_plain_assignment_defaults_to_au_metadata(self):
+        rd = RawData(pd.DataFrame({"voltage (mV)": [2, 4]}))
+
+        rd["plain"] = [10, 20]
+
+        self.assertIn("plain (a.u.)", rd.data.columns)
+        col = rd._resolve_col("plain")
+        self.assertEqual(str(rd.columns.loc[col, "unit"]), "a.u.")
+        self.assertEqual(rd.data["plain (a.u.)"].tolist(), [10, 20])
+
     def test_unsupported_dimension_addition_raises(self):
         rd = RawData(pd.DataFrame({
             "voltage (V)": [1, 2],

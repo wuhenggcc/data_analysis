@@ -3,17 +3,21 @@ import numpy as np
 import matplotlib.pyplot as plt
 import matplotlib.font_manager as fm
 import os
+from dataclasses import dataclass
+from numbers import Real
 
 from data_analysis.general import (axes_default, check_iter, linear_fit, read_data, check_fig_ax)
 from data_analysis.general.column_alias import parse_header_column, parse_header_columns
 from data_analysis.quantity import PhysNum, PhysVar, PhysUnit, Scale
 
+@dataclass
 class RawDataColumn():
-    def __init__(self, series, unit: PhysUnit, name=None) -> None:
-        self.series = series
-        self.unit = unit
-        self.variable = unit._var
-        self.name = name
+    series: pd.Series
+    unit: PhysUnit
+    name: str | None = None
+
+    def __post_init__(self):
+        self.variable = PhysVar.from_var(self.unit.var)
 
     def _check_dimension(self, other):
         if self.unit.dimension != other.unit.dimension:
@@ -38,28 +42,28 @@ class RawDataColumn():
     def __add__(self, other):
         if isinstance(other, RawDataColumn):
             return RawDataColumn(self.series + self._other_as_self_scale(other), self.unit)
-        if isinstance(other, int|float):
+        if isinstance(other, Real):
             return self._binary_scalar(other, 'add')
         return NotImplemented
 
     def __sub__(self, other):
         if isinstance(other, RawDataColumn):
             return RawDataColumn(self.series - self._other_as_self_scale(other), self.unit)
-        if isinstance(other, int|float):
+        if isinstance(other, Real):
             return self._binary_scalar(other, 'sub')
         return NotImplemented
 
     def __mul__(self, other):
         if isinstance(other, RawDataColumn):
             return RawDataColumn(self.series * other.series, self.unit * other.unit)
-        if isinstance(other, int|float):
+        if isinstance(other, Real):
             return self._binary_scalar(other, 'mul')
         return NotImplemented
 
     def __truediv__(self, other):
         if isinstance(other, RawDataColumn):
             return RawDataColumn(self.series / other.series, self.unit / other.unit)
-        if isinstance(other, int|float):
+        if isinstance(other, Real):
             return self._binary_scalar(other, 'truediv')
         return NotImplemented
 
@@ -67,7 +71,7 @@ class RawDataColumn():
         return self.__add__(other)
 
     def __rsub__(self, other):
-        if isinstance(other, int|float):
+        if isinstance(other, Real):
             return RawDataColumn(other - self.series, self.unit, self.name)
         return NotImplemented
 
@@ -118,7 +122,7 @@ class RawData():
     def _create_columns(self):
         parsed_columns = parse_header_columns(self.data.columns)
         units = [self._unit_from_parsed_column(column) for column in parsed_columns]
-        variables = [unit._var for unit in units]
+        variables = [PhysVar.from_var(unit.var) for unit in units]
         #print(units, variables)
         self._columns = {
             'full': list(self.data.columns),
@@ -172,7 +176,7 @@ class RawData():
             if unit:
                 try:
                     self._columns.loc[column_position, 'unit'] = PhysUnit.from_str(unit)
-                    self._columns.loc[column_position, 'variable'] = self._columns.loc[column_position, 'unit']._var
+                    self._columns.loc[column_position, 'variable'] = PhysVar.from_var(self._columns.loc[column_position, 'unit'].var)
                 except ValueError:
                     pass
 
@@ -181,6 +185,8 @@ class RawData():
     
     def set_unit(self, col, new_unit):
         self._columns.loc[col, 'unit'] = PhysUnit.from_str(new_unit)
+        self._columns.loc[col, 'variable'] = PhysVar.from_var(self._columns.loc[col, 'unit'].var)
+        self._verify_columns()
 
     def set_color(self, col, color):
         self.columns.loc[col, 'color'] = color
@@ -192,35 +198,31 @@ class RawData():
         self._columns.loc[col, 'variable'] = PhysVar.from_var(variable)
 
     def update_columns(self):
-        temp_columns = {}
-        temp_columns['full'] = []
         drop_list = []
         for column_key in self.data.columns:
             if column_key not in self._columns['full'].values:
-                temp_columns['full'].append(column_key)
-                temp_columns['unit']= PhysUnit.from_str(column_key.split('(')[1].split(')')[0].strip(' '))
-                temp_columns['variable'] = temp_columns['unit']._var
-                temp_columns['short'] = column_key.split('(')[0].strip(' ')
+                self._set_or_add_column_metadata(column_key, self._unit_from_key(column_key), verify=False)
         for column_position in self._columns.index:
             if (self._columns.loc[column_position, 'full'] not in self.data.columns) and (self._columns.loc[column_position, 'short'] not in self.data.columns):
                 drop_list.append(column_position)
-        if len(temp_columns):
-            temp_columns = pd.DataFrame(temp_columns)
-            #print(temp_columns)
-            self._columns = pd.concat([self._columns, temp_columns], ignore_index=True)
-            self._columns = self._columns.fillna('')
         if len(drop_list):
             self._columns = self._columns.drop(drop_list)
             self._columns = self._columns.reset_index(drop=True)
             self._columns = self._columns.fillna('')
+        self._verify_columns()
     
     def _verify_columns(self):
         for column_position in self._columns.index:
-            full_unit = self._columns.loc[column_position, 'full'].split('(')[1].split(')')[0].strip(' ')
-            unit_unit = str(self._columns.loc[column_position, 'unit'])
-            if full_unit != unit_unit:
-                self._columns.loc[column_position, 'full'] = self._columns.loc[column_position, 'full'].split('(')[0] + f"({unit_unit})"
-        self.data.columns = self._columns['full']
+            full_key = self._columns.loc[column_position, 'full']
+            short_key = self._columns.loc[column_position, 'short'] or full_key.split('(')[0].strip()
+            unit_key = str(self._columns.loc[column_position, 'unit'])
+            expected_key = f"{short_key} ({unit_key})"
+            if full_key != expected_key:
+                if full_key in self.data.columns:
+                    self.data = self.data.rename(columns={full_key: expected_key})
+                self._columns.loc[column_position, 'full'] = expected_key
+        if len(self.data.columns) == len(self._columns):
+            self.data.columns = self._columns['full'].tolist()
 
     @property
     def columns(self):
@@ -285,10 +287,16 @@ class RawData():
                 self.data = self.data.rename(columns={old_full_key: full_key})
         self.data.loc[:, full_key] = values
 
-    def _set_or_add_column_metadata(self, full_key, unit):
+    def _unit_from_key(self, full_key):
+        parsed_column = parse_header_column(len(self._columns), full_key)
+        return self._unit_from_parsed_column(parsed_column)
+
+    def _column_metadata_row(self, full_key, unit, variable=None, label='', color=''):
         parsed_column = parse_header_column(len(self._columns), full_key)
         short_key = full_key.split('(')[0].strip()
-        row = {
+        if variable is None:
+            variable = PhysVar.from_var(unit.var)
+        return {
             'full': full_key,
             'short': short_key,
             'alias': parsed_column.alias,
@@ -298,21 +306,40 @@ class RawData():
             'component': parsed_column.component,
             'harmonic': parsed_column.harmonic,
             'unit': unit,
-            'variable': unit._var,
-            'label': '',
-            'color': '',
+            'variable': variable,
+            'label': label,
+            'color': color,
         }
+
+    def _set_or_add_column_metadata(self, full_key, unit, variable=None, label=None, color=None, verify=True):
+        row = self._column_metadata_row(
+            full_key,
+            unit,
+            variable,
+            label='' if label is None else label,
+            color='' if color is None else color,
+        )
+        short_key = row['short']
         if full_key in self._columns['full'].values:
             column_position = self._columns.loc[self._columns['full']==full_key].index[0]
+            if label is None:
+                row['label'] = self._columns.loc[column_position, 'label']
+            if color is None:
+                row['color'] = self._columns.loc[column_position, 'color']
             for column_key, column_value in row.items():
                 self._columns.loc[column_position, column_key] = column_value
         elif short_key in self._columns['short'].values:
             column_position = self._columns.loc[self._columns['short']==short_key].index[0]
+            if label is None:
+                row['label'] = self._columns.loc[column_position, 'label']
+            if color is None:
+                row['color'] = self._columns.loc[column_position, 'color']
             for column_key, column_value in row.items():
                 self._columns.loc[column_position, column_key] = column_value
         else:
             self._columns = pd.concat([self._columns, pd.DataFrame([row])], ignore_index=True)
-        self._verify_columns()
+        if verify:
+            self._verify_columns()
 
     def _resolve_col(self, col):
         if isinstance(col, str):
@@ -446,7 +473,7 @@ class RawData():
         axes_default(ax2, twinx=True)
         twinylabel = self._columns.loc[ycols[-1], 'variable'].abvar
         twinyunit = self._columns.loc[ycols[-1], 'unit'].latex
-        twinylabel = "$%s\ \mathrm{(%s)}$" % (twinylabel, twinyunit)
+        twinylabel = "$%s\\ \\mathrm{(%s)}$" % (twinylabel, twinyunit)
         ax2.set_ylabel(twinylabel, fontsize=15)
         return ax2
     
@@ -551,19 +578,14 @@ class RawData():
         xcol = self._resolve_col(xcol)
         ycol = self._resolve_col(ycol)
         ax.axhline(y=0, color='grey', ls='--')
-        zero_index = self.data.loc[self.data.iloc[:,xcol]==0].index
-        max_index = self.data.loc[self.data.iloc[:,xcol]==self.data.iloc[:,xcol].max()].index
-        min_index = self.data.loc[self.data.iloc[:,xcol]==self.data.iloc[:,xcol].min()].index
-        #print(zero_index, max_index, min_index)
-        # there is a potential bug here, if the index is not ordered number, then the syntax below will cause a bug!
-        if len(zero_index)==3:
-            middle_zero = zero_index[1]
+        zero_positions = np.flatnonzero(self.data.iloc[:,xcol].to_numpy()==0)
+        if len(zero_positions)==0:
+            print("Can't find zero in the data!")
+            return
+        if len(zero_positions)==3:
+            middle_zero = zero_positions[1]
         else:
-            ### potential bug here, need detail data structure
-            try:
-                middle_zero = zero_index[-2]
-            except IndexError:
-                print("Can't find zero in the data!")
+            middle_zero = zero_positions[-2] if len(zero_positions) >= 2 else zero_positions[0]
         xxp = self.data.iloc[:middle_zero, xcol]
         yyp = self.data.iloc[:middle_zero, ycol]
         xxn = -self.data.iloc[middle_zero:, xcol]
@@ -593,8 +615,8 @@ class RawData():
             tempylabel = self._columns.loc[ycol, 'variable'].abvar
         else:
             tempylabel = ylabel
-        xxlabel = "$%s\ \mathrm{(%s)}$" % (tempxlabel, tempxunit)
-        yylabel = "$%s\ \mathrm{(%s)}$" % (tempylabel, tempyunit)
+        xxlabel = "$%s\\ \\mathrm{(%s)}$" % (tempxlabel, tempxunit)
+        yylabel = "$%s\\ \\mathrm{(%s)}$" % (tempylabel, tempyunit)
         ax.set_xlabel(xxlabel, fontsize=15)
         ax.set_ylabel(yylabel, fontsize=15)
     
@@ -671,15 +693,14 @@ class RawData():
             self.set_label(col, templabel)
     
     def cal_res(self, colv, current, key='res', unit='Ohm', label=None):
+        colv = self._resolve_col(colv)
         try:
             newunit = self._columns['unit'][colv]/PhysUnit.from_str('A')
         except TypeError:
-            newunit = 'a.u.'
-        newkey = f'{key} ({newunit})'
-        self.data[newkey]=self.data.iloc[:, colv]/current
-        self.update_columns()
-        new_col = self.data.columns.get_loc(newkey)
-        #self.set_unit(new_col, unit)
+            newunit = PhysUnit.from_str('a.u.')
+        values = pd.Series(self.data.iloc[:, colv]/current, index=self.data.index)
+        self[key] = RawDataColumn(values, newunit, key)
+        new_col = self._resolve_col(key)
         if label is not None:
             self.set_label(new_col,label)
     
@@ -762,13 +783,13 @@ class RawData():
     def extract_sweep(self, col, direction, tolerance=0, min_points=2, run="all"):
         runs = self.sweep_runs(col, direction, tolerance, min_points)
         if runs.empty:
-            return RawData(self.data.iloc[0:0].copy())
+            return RawData(self.data.iloc[0:0].copy(), record=self._inventory_record)
         selected_runs = self._select_sweep_runs(runs, run)
         positions = []
         for _, sweep_run in selected_runs.iterrows():
             positions.extend(range(int(sweep_run['start']), int(sweep_run['end']) + 1))
         positions = list(dict.fromkeys(positions))
-        return RawData(self.data.iloc[positions, :].copy())
+        return RawData(self.data.iloc[positions, :].copy(), record=self._inventory_record)
 
     @staticmethod
     def _select_sweep_runs(runs, run):
@@ -810,14 +831,15 @@ class RawData():
         self.data.iloc[:,coly]/=factor
     
     def norm_data(self, coly, normidx=None, normvalue=None):
+        coly = self._resolve_col(coly)
         newkey = 'norm_'+self._columns.loc[coly, 'short'] + ' (%)'
         if normvalue is None:
-            self.data[newkey] = self.data.iloc[:,coly]/self.data.iloc[normidx, coly]
+            values = self.data.iloc[:,coly]/self.data.iloc[normidx, coly]
         else:
-            self.data[newkey] = self.data.iloc[:,coly]/normvalue
-        self.update_columns()
-        tempcol = self.columns.loc[self.columns['full']==newkey].index.item()
-        self.columns.loc[tempcol, 'variable'] = PhysVar.from_var('Norm')
+            values = self.data.iloc[:,coly]/normvalue
+        self[newkey] = RawDataColumn(pd.Series(values, index=self.data.index), PhysUnit.from_str('%'), newkey)
+        tempcol = self._resolve_col('norm_'+self._columns.loc[coly, 'short'])
+        self._set_or_add_column_metadata(newkey, PhysUnit.from_str('%'), variable=PhysVar.from_var('Norm'))
         return tempcol
     
     def _check_xyshift(self, **kwargs):
@@ -838,14 +860,10 @@ class RawData():
         return xshift, yshift, kwargs
 
     def add_column(self, col, key, unit):
-        if '(' in key and ')' in key:
-            newkey = key
-        else:
-            newkey = f'{key} ({unit})'
-        self.data[newkey] = col
-        self.update_columns()
-        tempcol = self.data.columns.get_loc(newkey)
-        return tempcol
+        target_unit = PhysUnit.from_str(unit) if not isinstance(unit, PhysUnit) else unit
+        newkey = key if '(' in key and ')' in key else f'{key} ({target_unit})'
+        self[newkey] = RawDataColumn(self._assignment_series(col), target_unit, key)
+        return self._resolve_col(newkey.split('(')[0].strip())
     
     def dup_column(self, col, key=None):
         if key is None:

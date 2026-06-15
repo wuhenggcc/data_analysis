@@ -1,5 +1,8 @@
 import unittest
+from contextlib import redirect_stdout
+from io import StringIO
 
+import matplotlib.pyplot as plt
 import pandas as pd
 
 from data_analysis.basic.data_set import DataSet
@@ -40,6 +43,21 @@ class TestRawDataOperations(unittest.TestCase):
         self.assertEqual(result_col, 3)
         self.assertIn("legacy (kOhm)", rd.data.columns)
 
+    def test_legacy_column_methods_use_consistent_metadata(self):
+        rd = _operation_raw()
+
+        added_col = rd.add_column([1, 2, 3, 4], "extra", "V")
+        norm_col = rd.norm_data("v76", normidx=1)
+        rd.cal_res("v76", 1e-6, key="res")
+
+        self.assertEqual(rd.columns.loc[added_col, "full"], "extra (V)")
+        self.assertEqual(str(rd.columns.loc[added_col, "unit"]), "V")
+        self.assertEqual(rd.columns.loc[norm_col, "full"], "norm_meas_volt_76 (%)")
+        self.assertEqual(rd.columns.loc[norm_col, "variable"].var, "Norm")
+        res_col = rd._resolve_col("res")
+        self.assertEqual(rd.columns.loc[res_col, "full"], "res (mOhm)")
+        self.assertEqual(str(rd.columns.loc[res_col, "unit"]), "mOhm")
+
     def test_sweep_runs_with_flat_points(self):
         rd = _sweep_raw()
 
@@ -62,6 +80,18 @@ class TestRawDataOperations(unittest.TestCase):
         self.assertEqual(down.data["field (T)"].tolist(), [2, 1, 0, -1])
         self.assertEqual(str(up.columns.loc[up._resolve_col("field"), "unit"]), "T")
         self.assertEqual(str(down.columns.loc[down._resolve_col("field"), "unit"]), "T")
+
+    def test_plot_ivflip_handles_non_range_index(self):
+        rd = RawData(pd.DataFrame({
+            "current (A)": [-1, 0, 1, 0, -1],
+            "voltage (V)": [-1, 0, 1, 0, -1],
+        }, index=[10, 20, 30, 40, 50]))
+        fig, ax = plt.subplots()
+
+        rd.plot_ivflip(ax, "current", "voltage")
+
+        self.assertGreaterEqual(len(ax.lines), 3)
+        plt.close(fig)
 
 
 class TestDataSetOperations(unittest.TestCase):
@@ -105,6 +135,20 @@ class TestDataSetOperations(unittest.TestCase):
 
         with self.assertRaisesRegex(KeyError, "row 0.*file_id=a.*file_a.*missing"):
             ds.apply_raw_derivative("bad", "missing", "i16set")
+
+    def test_get_column_does_not_print_by_default(self):
+        ds = DataSet(pd.DataFrame({
+            "file_id": ["a"],
+            "filename": ["file_a"],
+            "data": [_operation_raw()],
+        }))
+        captured = StringIO()
+
+        with redirect_stdout(captured):
+            columns = ds.get_column("a")
+
+        self.assertEqual(captured.getvalue(), "")
+        self.assertEqual(columns.loc[0, "short"], "meas_volt_76")
 
 
 if __name__ == '__main__':
