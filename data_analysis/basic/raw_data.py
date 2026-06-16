@@ -478,6 +478,10 @@ class RawData():
         return ax2
     
     def plot_simple(self, ax, xcol, ycol, **kwargs):
+        xdata, ydata, kwargs = self.get_plot_series(xcol, ycol, **kwargs)
+        ax.plot(xdata, ydata, **kwargs)
+
+    def get_plot_series(self, xcol, ycol, xunit=None, yunit=None, **kwargs):
         xcol = self._resolve_col(xcol)
         ycol = self._resolve_col(ycol)
         supported_kwargs = ['mask_ol', 'ol_threshold','ignore', 'xmin', 'xmax', 'ymin', 'ymax']
@@ -520,10 +524,24 @@ class RawData():
             except KeyError:
                 continue
         xshift, yshift, kwargs = self._check_xyshift(**kwargs)
-        #print(kwargs)
         xcol_title = self.columns.loc[xcol, 'full']
         ycol_title = self.columns.loc[ycol, 'full']
-        ax.plot(self.data.loc[data_positions, xcol_title]+xshift, self.data.loc[data_positions, ycol_title]+yshift, **kwargs)
+        xdata = self.data.loc[data_positions, xcol_title]
+        ydata = self.data.loc[data_positions, ycol_title]
+        if xunit is not None:
+            xunit = PhysUnit.from_str(xunit) if not isinstance(xunit, PhysUnit) else xunit
+            xdata = self._convert_plot_series(xdata, self.columns.loc[xcol, 'unit'], xunit)
+        if yunit is not None:
+            yunit = PhysUnit.from_str(yunit) if not isinstance(yunit, PhysUnit) else yunit
+            ydata = self._convert_plot_series(ydata, self.columns.loc[ycol, 'unit'], yunit)
+        return xdata + xshift, ydata + yshift, kwargs
+
+    @staticmethod
+    def _convert_plot_series(series, source_unit, target_unit):
+        if source_unit.dimension != target_unit.dimension:
+            raise TypeError(f"Can't plot {source_unit} data as {target_unit}.")
+        ratio = source_unit.scale.ratio / target_unit.scale.ratio
+        return series * ratio
 
     def plot_xy(self, ax, xcol, ycol, **kwargs):
         label = kwargs.get('label')
