@@ -701,6 +701,30 @@ class DataInventory():
             self._log_record_edit('set_condition', file_id, f'conditions.{key}', old_value, asdict(conditions[key]), reason)
         return self
 
+    def set_condition_from_filename(
+            self, file_ids, key, token=None, pattern=None, unit='', source='filename_manual', reason=''):
+        if (token is None) == (pattern is None):
+            raise ValueError("Pass exactly one of token or pattern.")
+        compiled_pattern = re.compile(pattern) if pattern is not None else None
+        if compiled_pattern is not None and 'value' not in compiled_pattern.groupindex:
+            raise ValueError("pattern must contain a named value group, for example (?P<value>-?\\d+).")
+        for file_id in check_iter(file_ids):
+            position = self._position_from_file_id(file_id)
+            filename = str(self.inventory.loc[position, 'filename'])
+            if token is not None:
+                tokens = filename.split('_')
+                try:
+                    value = tokens[int(token)]
+                except (IndexError, ValueError) as exc:
+                    raise IndexError(f"Can't read token {token} from filename {filename}.") from exc
+            else:
+                match = compiled_pattern.search(filename)
+                if match is None:
+                    raise ValueError(f"pattern did not match filename {filename}.")
+                value = match.group('value')
+            self.set_condition(file_id, key, value, unit=unit, source=source, reason=reason)
+        return self
+
     def set_role(self, file_ids, role, aliases, reason=''):
         for file_id in check_iter(file_ids):
             record = self.record(file_id)

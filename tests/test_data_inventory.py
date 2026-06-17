@@ -309,6 +309,53 @@ def test_record_helpers_accept_single_and_iterable_file_ids(tmp_path):
         assert "checked" in record.tags
 
 
+def test_set_condition_from_filename_token_and_regex_persist(tmp_path):
+    di, _, inventory_path = _inventory(
+        tmp_path,
+        [
+            "NANE35_064_IVnhG_V76_I16_V23_V35_10K_10u",
+            "NANE35_065_IVnhG_V76_I16_V23_V35_10K_-10_f-12",
+        ],
+    )
+    file_ids = di.inventory["file_id"].tolist()
+
+    di.set_condition(file_ids[0], "bottom_gate", "-3", unit="V", reason="manual correction")
+    di.set_condition_from_filename(file_ids[0], "current", token=-1, unit="A", reason="current token")
+    di.set_condition_from_filename(file_ids[1], "gate", token=-2, unit="V", reason="gate token")
+    di.set_condition_from_filename(
+        file_ids[1],
+        "bottom_gate",
+        pattern=r"_(?P<value>-?\d+)_f-12$",
+        unit="V",
+        reason="bottom gate token",
+    )
+
+    assert di.record(file_ids[0]).conditions["current"].value == "10u"
+    assert di.record(file_ids[0]).conditions["bottom_gate"].value == "-3"
+    assert di.record(file_ids[1]).conditions["gate"].value == "-10"
+    assert di.record(file_ids[1]).conditions["bottom_gate"].value == "-10"
+    assert len(di.get(condition={"bottom_gate": {"value": "-10", "unit": "V"}}).inventory) == 1
+
+    di.save_inventory(inventory_path.parent)
+    reloaded = DataInventory.from_json(inventory_path)
+    assert reloaded.record(file_ids[0]).conditions["current"].value == "10u"
+    assert reloaded.record(file_ids[1]).conditions["bottom_gate"].unit == "V"
+
+
+def test_set_condition_from_filename_validates_extraction(tmp_path):
+    di, _, _ = _inventory(tmp_path, ["NANE35_064_IVnhG_V76_I16_V23_V35_10K_10u"])
+    file_id = di.inventory.loc[0, "file_id"]
+
+    with pytest.raises(ValueError, match="exactly one"):
+        di.set_condition_from_filename(file_id, "current")
+    with pytest.raises(ValueError, match="named value group"):
+        di.set_condition_from_filename(file_id, "current", pattern=r"_(10u)$")
+    with pytest.raises(ValueError, match="did not match"):
+        di.set_condition_from_filename(file_id, "current", pattern=r"(?P<value>missing)")
+    with pytest.raises(IndexError, match="token"):
+        di.set_condition_from_filename(file_id, "current", token=99)
+
+
 def test_analyze_filename_accepts_file_ids_not_positions(tmp_path):
     di, _, _ = _inventory(
         tmp_path,
@@ -345,6 +392,24 @@ def test_dataset_from_inventory_derives_runtime_compatibility_columns(tmp_path):
     assert ds.ds.loc[0, "idx_temperature"] == 4
     assert ds.ds.loc[0, "idx_field"] == 5
     assert ds.ds.loc[0, "field"].rvalue == -8
+    assert ds.meta["units"]["field"] == "T"
+
+
+def test_dataset_from_inventory_exports_custom_scalar_conditions(tmp_path):
+    di, _, _ = _inventory(tmp_path, ["NANE35_064_IVnhG_V76_I16_V23_V35_10K_-10_f-12"])
+    file_id = di.inventory.loc[0, "file_id"]
+    di.set_condition_from_filename(file_id, "bottom_gate", token=-2, unit="V")
+    di.set_condition(file_id, "gate", "-2.5", unit="V")
+
+    ds = DataSet.from_inventory(di)
+
+    assert "bottom_gate" in ds.ds.columns
+    assert "gate" in ds.ds.columns
+    assert ds.ds.loc[0, "bottom_gate"].value == -10
+    assert ds.ds.loc[0, "gate"].value == -2.5
+    assert ds.meta["units"]["bottom_gate"] == "V"
+    assert ds.meta["units"]["gate"] == "V"
+    assert ds.meta["units"]["temperature"] == "K"
     assert ds.meta["units"]["field"] == "T"
 
 

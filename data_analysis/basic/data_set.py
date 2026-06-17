@@ -83,6 +83,7 @@ class DataSet():
                 record=record,
             )
         meta = DataSet._init_meta()
+        meta['units'].update(cls._condition_units_from_inventory(data_inventory))
         return cls(data_inventory.reset_index(drop=True), meta)
 
     def as_series(self, kind=None, base=None, copy=False, **kwargs):
@@ -152,14 +153,17 @@ class DataSet():
             position: cls._record_from_inventory_row(data_inventory.loc[position])
             for position in data_inventory.index
         }
+        scalar_condition_keys = cls._scalar_condition_keys(records.values())
         max_measure_count = max(
             [len(record.roles.get('measures', [])) for record in records.values() if record is not None] + [3]
         )
         derived_columns = [
-            'temperature', 'current', 'field', 'voltage',
             'source', 'source_alias', 'gate_alias',
             'idx_temperature', 'idx_field', 'idx_time', 'idx_source',
         ]
+        derived_columns = list(dict.fromkeys(
+            ['temperature', 'current', 'field', 'voltage'] + scalar_condition_keys + derived_columns
+        ))
         for count in range(1, max_measure_count + 1):
             derived_columns.extend([
                 f'measure_{count}',
@@ -175,7 +179,7 @@ class DataSet():
         for position, record in records.items():
             if record is None:
                 continue
-            for key in ['temperature', 'field', 'current', 'voltage']:
+            for key in scalar_condition_keys:
                 data_inventory.loc[position, key] = cls._condition_to_row_value(record.conditions.get(key))
 
             source_alias = cls._first_role_alias(record, 'source', 'current_sources', 'voltage_sources')
@@ -201,6 +205,34 @@ class DataSet():
                 data_inventory.loc[position, f'measure_{count}_alias'] = alias
                 data_inventory.loc[position, f'idx_measure_{count}'] = cls._record_column_index(record, alias)
         return data_inventory
+
+    @staticmethod
+    def _scalar_condition_keys(records):
+        preferred = ['temperature', 'field', 'current', 'voltage']
+        keys = []
+        for record in records:
+            if record is None:
+                continue
+            for key, condition in record.conditions.items():
+                if condition.kind != 'scalar':
+                    continue
+                if key not in keys:
+                    keys.append(key)
+        return [key for key in preferred if key in keys] + [
+            key for key in keys if key not in preferred
+        ]
+
+    @classmethod
+    def _condition_units_from_inventory(cls, data_inventory):
+        units = {}
+        for position in data_inventory.index:
+            record = cls._record_from_inventory_row(data_inventory.loc[position])
+            if record is None:
+                continue
+            for key, condition in record.conditions.items():
+                if condition.kind == 'scalar' and condition.unit:
+                    units[key] = condition.unit
+        return units
     
     @classmethod
     def _init_meta(self):

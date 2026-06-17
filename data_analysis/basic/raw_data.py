@@ -8,7 +8,7 @@ from numbers import Real
 
 from data_analysis.general import (axes_default, check_iter, linear_fit, read_data, check_fig_ax)
 from data_analysis.general.column_alias import parse_header_column, parse_header_columns
-from data_analysis.quantity import PhysNum, PhysVar, PhysUnit, Scale
+from data_analysis.quantity import PhysNum, PhysScalar, PhysVar, PhysUnit, Scale
 
 @dataclass
 class RawDataColumn():
@@ -28,6 +28,12 @@ class RawDataColumn():
         ratio = other.unit.scale.ratio / self.unit.scale.ratio
         return other.series * ratio
 
+    def _scalar_as_self_scale(self, other):
+        if self.unit.dimension != other.unit.dimension:
+            raise TypeError(f"Can't calculate between different units ({self.unit}, {other.unit})")
+        ratio = other.unit.scale.ratio / self.unit.scale.ratio
+        return other.value * ratio
+
     def _binary_scalar(self, other, operator):
         if operator == 'add':
             return RawDataColumn(self.series + other, self.unit, self.name)
@@ -42,6 +48,8 @@ class RawDataColumn():
     def __add__(self, other):
         if isinstance(other, RawDataColumn):
             return RawDataColumn(self.series + self._other_as_self_scale(other), self.unit)
+        if isinstance(other, PhysScalar):
+            return RawDataColumn(self.series + self._scalar_as_self_scale(other), self.unit, self.name)
         if isinstance(other, Real):
             return self._binary_scalar(other, 'add')
         return NotImplemented
@@ -49,6 +57,8 @@ class RawDataColumn():
     def __sub__(self, other):
         if isinstance(other, RawDataColumn):
             return RawDataColumn(self.series - self._other_as_self_scale(other), self.unit)
+        if isinstance(other, PhysScalar):
+            return RawDataColumn(self.series - self._scalar_as_self_scale(other), self.unit, self.name)
         if isinstance(other, Real):
             return self._binary_scalar(other, 'sub')
         return NotImplemented
@@ -56,6 +66,8 @@ class RawDataColumn():
     def __mul__(self, other):
         if isinstance(other, RawDataColumn):
             return RawDataColumn(self.series * other.series, self.unit * other.unit)
+        if isinstance(other, PhysScalar):
+            return RawDataColumn(self.series * other.value, self.unit * other.unit)
         if isinstance(other, Real):
             return self._binary_scalar(other, 'mul')
         return NotImplemented
@@ -63,6 +75,8 @@ class RawDataColumn():
     def __truediv__(self, other):
         if isinstance(other, RawDataColumn):
             return RawDataColumn(self.series / other.series, self.unit / other.unit)
+        if isinstance(other, PhysScalar):
+            return RawDataColumn(self.series / other.value, self.unit / other.unit)
         if isinstance(other, Real):
             return self._binary_scalar(other, 'truediv')
         return NotImplemented
@@ -71,6 +85,8 @@ class RawDataColumn():
         return self.__add__(other)
 
     def __rsub__(self, other):
+        if isinstance(other, PhysScalar):
+            return RawDataColumn(self._scalar_as_self_scale(other) - self.series, self.unit, self.name)
         if isinstance(other, Real):
             return RawDataColumn(other - self.series, self.unit, self.name)
         return NotImplemented

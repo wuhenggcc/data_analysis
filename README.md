@@ -215,7 +215,7 @@ silently returning the wrong files.
 ## Manual Corrections
 
 Raw `.dat` files are never edited. Corrections are stored in the inventory
-`record` and every edit is appended to
+`record`. When `save_inventory()` is called, pending edits are appended to
 `data_inventory/data_inventory_changelog.jsonl`.
 
 ```python
@@ -229,6 +229,58 @@ di.set_column_field(file_id, "v23yfh", "component", "y")
 di.set_record_tag(file_id, "checked")
 
 di.save_inventory()
+```
+
+### Filename Condition Corrections
+
+Use conditions for scalar values that describe a whole file, even if the key is
+not one of the standard fields. For example, a fixed gate value or a bottom gate
+voltage can be stored as `gate` or `bottom_gate`:
+
+```python
+file_id = "064"
+
+di.set_condition(file_id, "current", "10u", unit="A")
+di.set_condition(file_id, "gate", "-10", unit="V")
+di.set_condition(file_id, "bottom_gate", "-10", unit="V")
+di.save_inventory()
+```
+
+If the value is present in the filename, extract it by token position. The
+filename is split on underscores:
+
+```python
+# NANE35_064_IVnhG_V76_I16_V23_V35_10K_10u
+di.set_condition_from_filename("064", "current", token=-1, unit="A")
+
+# NANE35_064_IVnhG_V76_I16_V23_V35_10K_-10_f-12
+di.set_condition_from_filename("064", "gate", token=-2, unit="V")
+di.set_condition_from_filename("064", "bottom_gate", token=-2, unit="V")
+di.save_inventory()
+```
+
+For safer extraction from irregular filenames, use a regex with a named
+`value` group:
+
+```python
+di.set_condition_from_filename(
+    "064",
+    "bottom_gate",
+    pattern=r"_(?P<value>-?\d+)_f-12$",
+    unit="V",
+)
+di.save_inventory()
+```
+
+Custom scalar conditions are queryable and are exported by
+`DataSet.from_inventory()`:
+
+```python
+selected = di.get(condition={"bottom_gate": "-10V"})
+ds = DataSet.from_inventory(selected)
+
+ds.ds[["filename", "current", "gate", "bottom_gate"]]
+ds.meta["units"]["bottom_gate"]
 ```
 
 ## Comparing Devices
