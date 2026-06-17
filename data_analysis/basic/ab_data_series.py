@@ -1,12 +1,10 @@
-from abc import ABC, abstractmethod
-import pandas as pd
+from abc import ABC
 import os
-import numpy as np
 
 from .data_set import DataSet
 from data_analysis.general import check_iter
 
-class AbDataSeries(DataSet, ABC):
+class AbDataSeries(ABC):
     _base_map = {
         'current':{
             'other': 'temperature',
@@ -23,9 +21,11 @@ class AbDataSeries(DataSet, ABC):
     }
 
     def __init__(self, data_set, base, metadata=None) -> None:
-        #print('init ab')
-        DataSet.__init__(self, data_set, metadata)
-        #print('init ab done')
+        if isinstance(data_set, DataSet):
+            self.dataset = data_set
+        else:
+            self.dataset = DataSet(data_set, metadata)
+        self._meta = self.dataset.meta
         self._meta['base'] = base
         self._check_base()
         temppicpath=os.getcwd()
@@ -39,11 +39,62 @@ class AbDataSeries(DataSet, ABC):
     def from_inventory(cls, data_inventory, base):
         #print("Ab_from_inventory")
         temp = DataSet.from_inventory(data_inventory)
-        return cls(temp.data_set, base, temp.meta)
+        return cls(temp, base)
 
     @classmethod
     def from_dataset(cls, data_set, base):
-        return cls(data_set.ds, base, data_set.meta)
+        return cls(data_set, base)
+
+    @property
+    def data_set(self):
+        return self.dataset.data_set
+
+    @data_set.setter
+    def data_set(self, value):
+        self.dataset.data_set = value
+
+    @property
+    def ds(self):
+        return self.dataset.ds
+
+    @property
+    def meta(self):
+        return self.dataset.meta
+
+    @property
+    def data_key(self):
+        return self.dataset.data_key
+
+    @data_key.setter
+    def data_key(self, newkey):
+        self.dataset.data_key = newkey
+
+    @property
+    def columns(self):
+        return self.dataset.columns
+
+    @property
+    def info_columns(self):
+        return self.dataset.info_columns
+
+    @property
+    def fig(self):
+        return getattr(self.dataset, 'fig', None)
+
+    @fig.setter
+    def fig(self, value):
+        self.dataset.fig = value
+
+    @property
+    def base_idx(self):
+        return self._base_idx
+
+    @base_idx.setter
+    def base_idx(self, idx):
+        self._base_idx = idx
+
+    def __getattr__(self, name):
+        return getattr(self.dataset, name)
 
     @property
     def picpath(self):
@@ -136,15 +187,27 @@ class AbDataSeries(DataSet, ABC):
         else:
             return None
 
-    @abstractmethod
+    def init_data(self):
+        return None
+
+    def run_plot_recipe(self, recipe):
+        return recipe.run(self)
+
+    def run_plot_recipes(self, recipes):
+        return [self.run_plot_recipe(recipe) for recipe in recipes]
+
+    def run_auto_plot_strategy(self, **kwargs):
+        from data_analysis.curves.registry import auto_plot_strategy
+
+        strategy = auto_plot_strategy(getattr(self, '_series_kind', self.__class__.__name__))
+        return strategy(self, **kwargs)
+
     def init_from_inventory(self):
-        pass
+        return None
 
-    @abstractmethod
     def extract_infos(self):
-        pass
+        return None
 
-    @abstractmethod
     def show_guide(self):
-        pass
+        print("*override auto_plot() or register an auto_plot strategy.")
 

@@ -93,6 +93,7 @@ class DataInventory():
     def __init__(self, inventory: pd.DataFrame, inventory_path=None) -> None:
         self.inventory = inventory.astype(object)
         self._inventory_file_path = inventory_path
+        self._pending_changelog = []
     
 
     @classmethod
@@ -113,7 +114,16 @@ class DataInventory():
         data_inventory = cls(inventory)
         data_inventory._inventory_file_path = filepath
         if analyze_changed and cache_loaded:
+            changed_file_ids = data_inventory.inventory.loc[
+                data_inventory.inventory['needs_analysis'].isin([True, 'True', 'true', '1', 1]),
+                'file_id',
+            ].tolist()
             data_inventory.analyze_changed()
+            if changed_file_ids:
+                data_inventory.inventory.loc[
+                    data_inventory.inventory['file_id'].isin(changed_file_ids),
+                    'needs_analysis',
+                ] = 'True'
         return data_inventory
 
     @classmethod
@@ -294,10 +304,20 @@ class DataInventory():
                 merged_rows.append(row)
                 continue
             old_row = cached_by_relpath.loc[relpath].copy()
-            unchanged = all(
-                str(old_row.get(key, '')) == str(row[key])
-                for key in ['file_size', 'modified_time']
-            ) and not force_alias_analysis and str(old_row.get('columns', '')) != '' and str(old_row.get('record', '')) != ''
+            has_cached_analysis = (
+                not force_alias_analysis
+                and str(old_row.get('columns', '')) != ''
+                and str(old_row.get('record', '')) != ''
+            )
+            same_size = str(old_row.get('file_size', '')) == str(row['file_size'])
+            same_mtime = str(old_row.get('modified_time', '')) == str(row['modified_time'])
+            same_header = True
+            if same_size and not same_mtime:
+                try:
+                    same_header = str(old_row.get('header_hash', '')) == cls._header_hash(relpath)
+                except OSError:
+                    same_header = False
+            unchanged = has_cached_analysis and same_size and (same_mtime or same_header)
             for key in ['relpath', 'filedir', 'filename', 'file_size', 'modified_time']:
                 old_row[key] = row[key]
             old_row['needs_analysis'] = str(not unchanged)
@@ -536,6 +556,8 @@ class DataInventory():
 
     @classmethod
     def _parse_curve_type(cls, subtype):
+        if re.match(r'^R(?:nn|nh)H$', str(subtype), re.IGNORECASE):
+            return 'RH'
         match = cls._curve_type_re.match(str(subtype))
         if match is None:
             return ''
@@ -599,8 +621,15 @@ class DataInventory():
             'reason': reason,
             'raw_unchanged': True,
         }
+        self._pending_changelog.append(event)
+
+    def _flush_changelog(self):
+        if not self._pending_changelog:
+            return
         with open(self._changelog_path(), 'a', encoding='utf-8') as wf:
-            wf.write(json.dumps(event) + '\n')
+            for event in self._pending_changelog:
+                wf.write(json.dumps(event) + '\n')
+        self._pending_changelog = []
 
     def _write_record(self, file_id, record):
         position = self._position_from_file_id(file_id)
@@ -610,12 +639,14 @@ class DataInventory():
         )
 
     @staticmethod
-    def _updated_record(record, *, columns=None, roles=None, conditions=None, tags=None):
+    def _updated_record(
+            record, *, sample=None, order=None, curve_type=None, subtype=None,
+            columns=None, roles=None, conditions=None, tags=None):
         return InventoryRecord(
-            sample=record.sample,
-            order=record.order,
-            curve_type=record.curve_type,
-            subtype=record.subtype,
+            sample=record.sample if sample is None else sample,
+            order=record.order if order is None else order,
+            curve_type=record.curve_type if curve_type is None else curve_type,
+            subtype=record.subtype if subtype is None else subtype,
             columns=record.columns if columns is None else columns,
             roles=record.roles if roles is None else roles,
             conditions=record.conditions if conditions is None else conditions,
@@ -653,6 +684,12 @@ class DataInventory():
         return self
 
     def set_condition(self, file_ids, key, value, unit='', kind='scalar', alias='', source='manual', reason=''):
+        metadata_keys = {'sample', 'order', 'type', 'subtype', 'tag'}
+        if key in metadata_keys:
+            raise KeyError(
+                f"{key} is record metadata, not a condition. "
+                f"Use set_record_field(file_ids, {key!r}, value, reason=...) instead."
+            )
         for file_id in check_iter(file_ids):
             record = self.record(file_id)
             conditions = dict(record.conditions)
@@ -704,6 +741,42 @@ class DataInventory():
             updated = self._updated_record(record, columns=columns)
             self._write_record(file_id, updated)
             self._log_record_edit('set_column_field', file_id, f'columns.{alias}.{field}', old_value, value, reason)
+        return self
+
+    def set_record_field(self, file_ids, key, value, reason=''):
+        editable_keys = {'sample', 'order', 'type', 'subtype', 'tag'}
+        if key not in editable_keys:
+            raise KeyError(
+                f"Unsupported record metadata field {key}. "
+                f"Use one of: {', '.join(sorted(editable_keys))}."
+            )
+        if key == 'tag':
+            return self.set_record_tag(file_ids, value, reason=reason)
+        for file_id in check_iter(file_ids):
+            position = self._position_from_file_id(file_id)
+            record = self.record(file_id)
+            new_value = str(value)
+            if key == 'sample':
+                old_value = record.sample
+                updated = self._updated_record(record, sample=new_value)
+                path = 'record.sample'
+            elif key == 'order':
+                old_value = record.order
+                updated = self._updated_record(record, order=new_value)
+                path = 'order'
+            elif key == 'type':
+                old_value = record.curve_type
+                updated = self._updated_record(record, curve_type=new_value)
+                path = 'type'
+            elif key == 'subtype':
+                old_value = record.subtype
+                updated = self._updated_record(record, subtype=new_value)
+                path = 'subtype'
+
+            if key in self.inventory.columns:
+                self.inventory.loc[position, key] = new_value
+            self._write_record(file_id, updated)
+            self._log_record_edit('set_record_field', file_id, path, old_value, new_value, reason)
         return self
 
     def set_record_tag(self, file_ids, tag, reason=''):
@@ -810,6 +883,7 @@ class DataInventory():
             raise FileExistsError("Data inventory file already exists, can't override it.")"""
         self.inventory.astype(str).to_json(filepath, orient='records',lines=True)
         self._inventory_file_path = filepath
+        self._flush_changelog()
     
     def add_inventory(self, filedir=None):
         if filedir is None:

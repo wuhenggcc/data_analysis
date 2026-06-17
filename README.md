@@ -95,6 +95,110 @@ for alias in measures:
     ds.show_legend(ax)
 ```
 
+## Measurement Series and Auto Plotting
+
+`DataSet` is the generic container for inventory rows and raw data. Registered
+measurement series such as `IVSeries`, `VISeries`, `RHSeries`, `MappingData`,
+and `IVnnSeries` are typed wrappers around a `DataSet`; they add
+measurement-specific setup, labels, derived columns, and `auto_plot()`
+workflows.
+
+If the selected files have an inferable subtype, call `auto_plot()` directly on
+the dataset:
+
+```python
+from data_analysis import DataSet
+
+ivh = di.get(subtype="IVH")
+ds = DataSet.from_inventory(ivh)
+
+ds.auto_plot()
+```
+
+You can also create the typed wrapper explicitly. This is useful when the
+dataset subtype is mixed, missing, or when you want to choose the scan base
+yourself:
+
+```python
+from data_analysis import IVSeries, RHSeries
+
+iv = ds.as_series("IV", base="field")
+iv.auto_plot(suffix="device_A")
+
+rh = DataSet.from_inventory(di.get(subtype="RHT")).as_series("RH", base="temperature")
+rh.auto_plot(SH=True)
+```
+
+The wrapper shares the underlying `DataSet` by default, so labels, colors,
+derived columns, and rescaling are visible from both objects:
+
+```python
+iv = ds.as_series("IV", base="field")
+iv.create_labels("field", infosuffix="T")
+
+print(ds.info)
+```
+
+Use `copy=True` when you want an independent working copy:
+
+```python
+iv_copy = ds.as_series("IV", base="field", copy=True)
+iv_copy.auto_plot(suffix="trial")
+```
+
+`IVnnT` and `IVnnH` are registered as `IVnnSeries`, so they can use the same
+entry point:
+
+```python
+ivnn_t = DataSet.from_inventory(di.get(subtype="IVnnT"))
+ivnn_t.auto_plot()
+
+ivnn = ivnn_t.as_series("IVnn")
+ivnn.auto_plot(
+    measures=["v23x", "v23y", "v35x", "v35y"],
+    x="i89set",
+    picpath="IVnnT/T_dependence",
+)
+```
+
+### Custom Series
+
+Package code can register a new series with a decorator:
+
+```python
+from data_analysis import AbDataSeries, register_series
+
+@register_series(kind="MySeries", subtypes={"MySeriesT": "temperature"})
+class MySeries(AbDataSeries):
+    def auto_plot(self, **kwargs):
+        ...
+```
+
+Notebook or runtime code can register an existing class:
+
+```python
+from data_analysis import register_series_type
+
+register_series_type(
+    kind="MySeries",
+    series_class=MySeries,
+    subtypes={"MySeriesT": "temperature", "MySeriesH": "field"},
+)
+```
+
+For reusable plotting protocols, register a strategy function. Runtime
+registrations last only for the current Python session; put them in an imported
+module if you want them to be persistent.
+
+```python
+from data_analysis import register_auto_plot_strategy
+
+def my_protocol(series, **kwargs):
+    series.run_plot_recipe(...)
+
+register_auto_plot_strategy("MySeries", my_protocol)
+```
+
 Record-aware filters can select files by parsed metadata:
 
 ```python

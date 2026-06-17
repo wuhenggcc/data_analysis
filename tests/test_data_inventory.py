@@ -64,6 +64,60 @@ def test_stable_file_ids_append_without_shifting(tmp_path):
     assert reloaded.inventory.loc[2, "filename"] == "dev_000_IVgateT_I16_V76(gate)_V23_30K"
 
 
+def test_new_files_remain_marked_after_auto_analysis(tmp_path):
+    di, raw, inventory_path = _inventory(
+        tmp_path,
+        [
+            "dev_001_IVgateT_I16_V76(gate)_V23_40K",
+            "dev_002_IVgateT_I16_V76(gate)_V23_50K",
+        ],
+    )
+    di.save_inventory(inventory_path.parent)
+
+    _write_dat(raw / "dev_003_RnnH_I16_V23_1T.dat")
+    reloaded = DataInventory.init_from_filedir(raw, inventory_path=inventory_path)
+
+    assert reloaded.inventory["needs_analysis"].tolist() == ["False", "False", "True"]
+    new_file_id = reloaded.inventory.loc[2, "file_id"]
+    record = reloaded.record(new_file_id)
+    assert reloaded.inventory.loc[2, "type"] == "RH"
+    assert reloaded.inventory.loc[2, "subtype"] == "RnnH"
+    assert record.curve_type == "RH"
+    assert record.subtype == "RnnH"
+    assert reloaded.inventory.loc[2, "record"] != ""
+    assert reloaded.inventory.loc[2, "columns"] != ""
+
+    reloaded.save_inventory(inventory_path.parent)
+    unchanged = DataInventory.init_from_filedir(raw, inventory_path=inventory_path)
+    assert unchanged.inventory["needs_analysis"].tolist() == ["False", "False", "False"]
+
+
+def test_modified_files_remain_marked_after_auto_analysis(tmp_path):
+    di, raw, inventory_path = _inventory(
+        tmp_path,
+        [
+            "dev_001_IVgateT_I16_V76(gate)_V23_40K",
+            "dev_002_IVgateT_I16_V76(gate)_V23_50K",
+        ],
+    )
+    di.save_inventory(inventory_path.parent)
+
+    (raw / "dev_002_IVgateT_I16_V76(gate)_V23_50K.dat").write_text(
+        "timestamp\tset_curr_16 (A)\tret_volt_76 (V)\tmeas_volt_Y_23FH (V)\ttemperature (K)\tfield (T)\n"
+        "0\t0\t0\t0\t4\t0\n"
+        "1\t0\t0\t0\t4\t0\n",
+        encoding="utf-8",
+    )
+    reloaded = DataInventory.init_from_filedir(raw, inventory_path=inventory_path)
+
+    assert reloaded.inventory["needs_analysis"].tolist() == ["False", "True"]
+    changed_file_id = reloaded.inventory.loc[1, "file_id"]
+    record = reloaded.record(changed_file_id)
+    assert "v23yfh" in record.columns
+    assert reloaded.inventory.loc[1, "record"] != ""
+    assert reloaded.inventory.loc[1, "columns"] != ""
+
+
 def test_legacy_saved_file_ids_are_preserved(tmp_path):
     di, raw, inventory_path = _inventory(tmp_path, ["dev_001_IVgateT_I16_V76(gate)_V23_40K"])
     di.save_inventory(inventory_path.parent)
@@ -82,6 +136,18 @@ def test_legacy_saved_file_ids_are_preserved(tmp_path):
     reloaded = DataInventory.init_from_filedir(raw, inventory_path=inventory_path)
 
     assert reloaded.inventory["file_id"].tolist() == ["legacyhash123", "001"]
+
+
+@pytest.mark.parametrize("subtype", ["RnnH", "RnhH"])
+def test_rh_like_subtypes_parse_as_rh_type(tmp_path, subtype):
+    di, _, _ = _inventory(tmp_path, [f"dev_001_{subtype}_I16_V23_1T"])
+    file_id = di.inventory.loc[0, "file_id"]
+    record = di.record(file_id)
+
+    assert di.inventory.loc[0, "type"] == "RH"
+    assert di.inventory.loc[0, "subtype"] == subtype
+    assert record.curve_type == "RH"
+    assert record.subtype == subtype
 
 
 def test_record_edits_are_record_only_and_changeloged(tmp_path):
@@ -107,6 +173,8 @@ def test_record_edits_are_record_only_and_changeloged(tmp_path):
     assert (raw / "dev_001_IVgateT_I16_V76(gate)_V23_40K.dat").read_text(encoding="utf-8") == raw_before
 
     changelog = inventory_path.parent / "data_inventory_changelog.jsonl"
+    assert not changelog.exists()
+    di.save_inventory(inventory_path.parent)
     events = [json.loads(line) for line in changelog.read_text(encoding="utf-8").splitlines()]
     assert {event["operation"] for event in events} >= {
         "set_condition",
@@ -116,6 +184,63 @@ def test_record_edits_are_record_only_and_changeloged(tmp_path):
         "set_record_tag",
     }
     assert all(event["raw_unchanged"] is True for event in events)
+
+
+def test_record_metadata_edits_update_inventory_and_record(tmp_path):
+    di, _, inventory_path = _inventory(
+        tmp_path,
+        [
+            "dev_001_IVgateT_I16_V76(gate)_V23_40K",
+            "dev_002_IVgateT_I16_V76(gate)_V23_50K",
+        ],
+    )
+    file_ids = di.inventory["file_id"].tolist()
+
+    di.set_record_field(file_ids, "subtype", "RnnH", reason="wrong type when recording data")
+    di.set_record_field(file_ids[0], "type", "RH", reason="wrong type when recording data")
+
+    assert di.inventory["subtype"].tolist() == ["RnnH", "RnnH"]
+    for file_id in file_ids:
+        assert di.record(file_id).subtype == "RnnH"
+    assert di.inventory.loc[0, "type"] == "RH"
+    assert di.record(file_ids[0]).curve_type == "RH"
+
+    di.save_inventory(inventory_path.parent)
+    reloaded = DataInventory.from_json(inventory_path)
+    assert reloaded.inventory["subtype"].tolist() == ["RnnH", "RnnH"]
+    assert reloaded.record(file_ids[0]).subtype == "RnnH"
+    assert reloaded.inventory.loc[0, "type"] == "RH"
+    assert reloaded.record(file_ids[0]).curve_type == "RH"
+
+
+def test_set_condition_rejects_metadata_fields(tmp_path):
+    di, _, _ = _inventory(tmp_path, ["dev_001_IVgateT_I16_V76(gate)_V23_40K"])
+    file_id = di.inventory.loc[0, "file_id"]
+
+    with pytest.raises(KeyError, match="set_record_field"):
+        di.set_condition(file_id, "subtype", "RnnH")
+
+
+def test_changelog_is_deferred_until_save_and_not_duplicated(tmp_path):
+    di, _, inventory_path = _inventory(tmp_path, ["dev_001_IVgateT_I16_V76(gate)_V23_40K"])
+    file_id = di.inventory.loc[0, "file_id"]
+    changelog = inventory_path.parent / "data_inventory_changelog.jsonl"
+
+    di.set_record_field(file_id, "subtype", "RnnH", reason="wrong type when recording data")
+    assert not changelog.exists()
+
+    di.save_inventory(inventory_path.parent)
+    first_events = changelog.read_text(encoding="utf-8").splitlines()
+    assert len(first_events) == 1
+    event = json.loads(first_events[0])
+    assert event["operation"] == "set_record_field"
+    assert event["path"] == "subtype"
+    assert event["old_value"] == "IVgateT"
+    assert event["new_value"] == "RnnH"
+
+    di.save_inventory(inventory_path.parent)
+    second_events = changelog.read_text(encoding="utf-8").splitlines()
+    assert second_events == first_events
 
 
 @pytest.mark.parametrize(

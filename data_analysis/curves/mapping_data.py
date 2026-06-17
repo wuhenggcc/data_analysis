@@ -5,11 +5,18 @@ import matplotlib.pyplot as plt
 from matplotlib import cm
 
 from data_analysis.general import axes_default, check_iter, make_cmap
-from data_analysis.basic import RawData, AbDataSeries
+from data_analysis.basic import RawData, DataSet, AbDataSeries
+from data_analysis.curves.registry import register_series
 from .peak_finder import PeakFinder
 from data_analysis.quantity import PhysNum, PhysVar, PhysUnit, Scale
 
 
+@register_series(
+    kind='Mapping',
+    subtypes={'IVmapH': 'field', 'IVmapT': 'temperature'},
+    default_base='field',
+    aliases=('IVmap',),
+)
 class MappingData(AbDataSeries):
     """
     1. set_columns()
@@ -266,37 +273,44 @@ class MappingData(AbDataSeries):
                 self.ds.loc[idx, f'idx_diff_{count}'] = temp.loc[:,'short'].loc[temp.loc[:,'short']==newkey].index.item()
     
     def __add__(self, other):
-        tempmpd = super().__add__(other)
-        tempmpd = MappingData(tempmpd.data_set)
-        return tempmpd
+        if isinstance(other, MappingData):
+            other = other.dataset
+        if not isinstance(other, DataSet):
+            raise TypeError(f"{other} is not DataSet or MappingData type!")
+        tempmpd = self.dataset + other
+        return MappingData(tempmpd, self.base)
     
     def plot_each(self, picpath, suffix=None, Ir=False):
+        old_data_key = self.data_key
         self.init_from_inventory()
-        extra_info=self._get_extra_info()
-        if suffix is None:
-            suffix = ''
-        else:
-            suffix = '_'+suffix
-        if Ir:
-            self.data_key = 'data'
-        for idx in self.data_set.index:
-            colvs = []
-            counts = []
-            for measure in self.measures:
-                self.measure = measure
-                count, colv, _ = self._search_measure(idx)
-                counts.append(count)
-                colvs.append(colv)
-            colcs = [self.data_set.loc[idx, 'idx_source'] for colv in colvs]
-            self.aligned_rescale(idx, [f'idx_measure_{count}' for count in counts])
-            self.batch_set(idx, 'gen_label', colvs, prefix='V')
-            self.batch_set(idx, 'auto_scale', self.data_set.loc[idx, 'idx_source'])
-            fig,ax=self.show(idx, colcs, colvs, 'iv')
-            ax.legend(frameon=False)
-            # picname=str(idx)+'_'+str(f"I{self.source}{extra_info}_{self.data_set.loc[idx,'field']}{suffix}")
-            picname=str(idx)+'_'+str(f"I{self.source}{extra_info}_{self.data_set.loc[idx,f'{self.base}']}{suffix}")
-            #print(picname)
-            self.save_fig(picpath, picname)
+        try:
+            extra_info=self._get_extra_info()
+            if suffix is None:
+                suffix = ''
+            else:
+                suffix = '_'+suffix
+            if Ir:
+                self.data_key = 'data'
+            for idx in self.data_set.index:
+                colvs = []
+                counts = []
+                for measure in self.measures:
+                    self.measure = measure
+                    count, colv, _ = self._search_measure(idx)
+                    counts.append(count)
+                    colvs.append(colv)
+                colcs = [self.data_set.loc[idx, 'idx_source'] for colv in colvs]
+                self.aligned_rescale(idx, [f'idx_measure_{count}' for count in counts])
+                self.batch_set(idx, 'gen_label', colvs, prefix='V')
+                self.batch_set(idx, 'auto_scale', self.data_set.loc[idx, 'idx_source'])
+                fig,ax=self.show(idx, colcs, colvs, 'iv')
+                ax.legend(frameon=False)
+                # picname=str(idx)+'_'+str(f"I{self.source}{extra_info}_{self.data_set.loc[idx,'field']}{suffix}")
+                picname=str(idx)+'_'+str(f"I{self.source}{extra_info}_{self.data_set.loc[idx,f'{self.base}']}{suffix}")
+                #print(picname)
+                self.save_fig(picpath, picname)
+        finally:
+            self.data_key = old_data_key
     
     def export_data(self, filepath, filename=None):
         if not os.path.exists(filepath):
@@ -338,22 +352,26 @@ class MappingData(AbDataSeries):
         self.peak_finder = PeakFinder(self, dvdi)
     
     def auto_plot(self, picpath=None, suffix=None):
+        old_data_key = self.data_key
         self.init_from_inventory()
-        if picpath is None:
-            self.picpath = 'IVmap_pics'
-        else:
-            self.picpath = picpath
-        extra_info=self._get_extra_info()
-        if suffix is None:
-            suffix = ''
-        else:
-            suffix = '_'+suffix
-        for measure in self.measures:
-            if measure == '':
-                continue
-            self.measure = measure
-            self.init_mapping()
-            self.mapping(f'IVmap_I{self.source}_V{self.measure}{extra_info}{suffix}')
+        try:
+            if picpath is None:
+                self.picpath = 'IVmap_pics'
+            else:
+                self.picpath = picpath
+            extra_info=self._get_extra_info()
+            if suffix is None:
+                suffix = ''
+            else:
+                suffix = '_'+suffix
+            for measure in self.measures:
+                if measure == '':
+                    continue
+                self.measure = measure
+                self.init_mapping()
+                self.mapping(f'IVmap_I{self.source}_V{self.measure}{extra_info}{suffix}')
+        finally:
+            self.data_key = old_data_key
     
     def auto_peak(self, prominence=None, prefix=None, suffix=None):
         if prefix is None:

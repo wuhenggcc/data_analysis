@@ -1,7 +1,9 @@
 from .curves import (
-    MappingData, LPRH, SecondHarmonic, IVSeries,
+    MappingData, LPRH, SecondHarmonic, IVSeries, IVnnSeries,
     Vtime, PeakFinder, PeakPlotter, IV2p, IV4p, RHSeries,
-    PeakSeries, VISeries
+    PeakSeries, VISeries, register_series, register_series_type,
+    register_auto_plot_strategy, PlotRecipe, SingleRowMeasures,
+    AllRowsByMeasure, PairMeasuresByRow, AllMeasuresByRow
 )
 from .basic import (
     DataSet, RawData, AbDataSeries

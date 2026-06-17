@@ -1,6 +1,7 @@
 import pandas as pd
 import numpy as np
 import os
+import copy as copy_module
 import matplotlib.font_manager as fm
 import matplotlib.pyplot as plt
 import matplotlib as mpl
@@ -83,6 +84,19 @@ class DataSet():
             )
         meta = DataSet._init_meta()
         return cls(data_inventory.reset_index(drop=True), meta)
+
+    def as_series(self, kind=None, base=None, copy=False, **kwargs):
+        from data_analysis.curves.registry import resolve_series
+
+        series_class, inferred_base = resolve_series(self, kind=kind, base=base)
+        target = self
+        if copy:
+            target = DataSet(self.data_set.copy(deep=True), copy_module.deepcopy(self.meta))
+        return series_class(target, base or inferred_base, **kwargs)
+
+    def auto_plot(self, kind=None, base=None, copy=False, **kwargs):
+        series = self.as_series(kind=kind, base=base, copy=copy)
+        return series.auto_plot(**kwargs)
 
     @staticmethod
     def _record_from_inventory_row(inventory_row):
