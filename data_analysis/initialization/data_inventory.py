@@ -702,13 +702,15 @@ class DataInventory():
         return self
 
     def set_condition_from_filename(
-            self, file_ids, key, token=None, pattern=None, unit='', source='filename_manual', reason=''):
+            self, file_ids, key, token=None, pattern=None, unit='', source='filename_manual', reason='',
+            strip_unit=False):
         if (token is None) == (pattern is None):
             raise ValueError("Pass exactly one of token or pattern.")
         compiled_pattern = re.compile(pattern) if pattern is not None else None
         if compiled_pattern is not None and 'value' not in compiled_pattern.groupindex:
             raise ValueError("pattern must contain a named value group, for example (?P<value>-?\\d+).")
         for file_id in check_iter(file_ids):
+            condition_unit = unit
             position = self._position_from_file_id(file_id)
             filename = str(self.inventory.loc[position, 'filename'])
             if token is not None:
@@ -722,8 +724,59 @@ class DataInventory():
                 if match is None:
                     raise ValueError(f"pattern did not match filename {filename}.")
                 value = match.group('value')
-            self.set_condition(file_id, key, value, unit=unit, source=source, reason=reason)
+                if not condition_unit and 'unit' in compiled_pattern.groupindex:
+                    condition_unit = match.group('unit')
+            value, condition_unit = self._normalize_filename_condition_value(key, value, condition_unit, strip_unit)
+            self.set_condition(file_id, key, value, unit=condition_unit, source=source, reason=reason)
         return self
+
+    @classmethod
+    def _normalize_filename_condition_value(cls, key, value, unit='', strip_unit=False):
+        value = str(value)
+        if not strip_unit and unit:
+            return value, unit
+        inferred_unit = unit or cls._default_condition_unit_from_key(key)
+        if not strip_unit and inferred_unit == '':
+            return value, unit
+        parsed = cls._split_unit_suffix(value, inferred_unit)
+        if parsed is None:
+            return value, unit
+        parsed_value, parsed_unit = parsed
+        return parsed_value, unit or parsed_unit
+
+    @staticmethod
+    def _default_condition_unit_from_key(key):
+        defaults = {
+            'current': 'A',
+            'frequency': 'Hz',
+        }
+        return defaults.get(str(key).lower(), '')
+
+    @staticmethod
+    def _split_unit_suffix(value, expected_unit=''):
+        text = str(value).strip()
+        match = re.fullmatch(
+            r'(?:(?P<mode>ac|dc))?'
+            r'(?P<number>-?\d+(?:\.\d+)?)'
+            r'(?P<prefix>[munpka]?)'
+            r'(?P<unit>Hz|A|V|T|K)',
+            text,
+            re.IGNORECASE,
+        )
+        if match is None:
+            return None
+        unit = match.group('unit')
+        if expected_unit and unit.lower() != str(expected_unit).lower():
+            return None
+        canonical_units = {
+            'a': 'A',
+            'v': 'V',
+            't': 'T',
+            'k': 'K',
+            'hz': 'Hz',
+        }
+        canonical_unit = canonical_units[unit.lower()]
+        return match.group('number') + match.group('prefix').lower(), canonical_unit
 
     def set_role(self, file_ids, role, aliases, reason=''):
         for file_id in check_iter(file_ids):

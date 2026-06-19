@@ -244,6 +244,17 @@ class RawData():
     def columns(self):
         return self._columns
 
+    @property
+    def measures(self):
+        if self._inventory_record is not None:
+            roles = getattr(self._inventory_record, 'roles', {}) or {}
+            aliases = roles.get('measures', [])
+        else:
+            aliases = self._columns.loc[
+                self._columns['kind'] == 'voltage_measure', 'alias'
+            ].tolist()
+        return list(dict.fromkeys(alias for alias in aliases if alias != ''))
+
     def __getitem__(self, col):
         if isinstance(col, (list, tuple, slice)):
             raise TypeError("RawData expression access only supports a single column.")
@@ -485,7 +496,19 @@ class RawData():
         xcols = self._resolve_cols(xcols)
         ycols = self._resolve_cols(ycols)
         ax2 = ax.twinx()
-        self.add_show(ax2, xcols, ycols, **kwargs)
+        # self.add_show(ax2, xcols, ycols, **kwargs)
+        kwargs = self._check_params(ycols, **kwargs)
+        for col in zip(xcols, ycols):
+            if self.columns.loc[col[1], 'color'] != '':
+                kwargs['color'] = self.columns.loc[col[1], 'color']
+            if self.columns.loc[col[1], 'label'] != '':
+                kwargs['label'] = self.columns.loc[col[1], 'label']
+            self.plot_simple(ax2, col[0], col[1], **kwargs)
+            try:
+                kwargs.pop('color')
+                kwargs.pop('label')
+            except KeyError:
+                pass
         axes_default(ax2, twinx=True)
         twinylabel = self._columns.loc[ycols[-1], 'variable'].abvar
         twinyunit = self._columns.loc[ycols[-1], 'unit'].latex

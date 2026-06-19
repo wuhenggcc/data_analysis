@@ -1,6 +1,7 @@
 import pandas as pd
 import numpy as np
 import os
+import re
 import copy as copy_module
 import matplotlib.font_manager as fm
 import matplotlib.pyplot as plt
@@ -277,6 +278,56 @@ class DataSet():
     @property
     def info(self):
         return self.ds.reindex(columns=self._info_columns)
+
+    @property
+    def measures(self):
+        aliases = []
+        for position in self.data_set.index:
+            for alias in self._measures_at_position(position):
+                if alias not in aliases:
+                    aliases.append(alias)
+        return aliases
+
+    def measures_for(self, file_id):
+        return self._measures_at_position(self._position_from_file_id(file_id))
+
+    @property
+    def common_measures(self):
+        if self.data_set.empty:
+            return []
+        measures_by_position = [
+            self._measures_at_position(position)
+            for position in self.data_set.index
+        ]
+        if any(not aliases for aliases in measures_by_position):
+            return []
+        common = set(measures_by_position[0])
+        for aliases in measures_by_position[1:]:
+            common.intersection_update(aliases)
+        return [alias for alias in measures_by_position[0] if alias in common]
+
+    @staticmethod
+    def _measure_alias_columns(columns):
+        numbered_columns = []
+        for column in columns:
+            match = re.fullmatch(r'measure_(\d+)_alias', str(column))
+            if match:
+                numbered_columns.append((int(match.group(1)), column))
+        return [column for _, column in sorted(numbered_columns)]
+
+    def _measures_at_position(self, position):
+        aliases = []
+        for column in self._measure_alias_columns(self.data_set.columns):
+            alias = self.data_set.loc[position, column]
+            if pd.notna(alias) and alias != '' and alias not in aliases:
+                aliases.append(alias)
+        if aliases:
+            return aliases
+        if self.data_key in self.data_set.columns:
+            raw_data = self.data_set.loc[position, self.data_key]
+            if isinstance(raw_data, RawData):
+                return list(raw_data.measures)
+        return []
 
     def _position_from_file_id(self, file_id):
         if 'file_id' in self.data_set.columns:

@@ -253,11 +253,21 @@ filename is split on underscores:
 # NANE35_064_IVnhG_V76_I16_V23_V35_10K_10u
 di.set_condition_from_filename("064", "current", token=-1, unit="A")
 
+# NANE35_045_IVnnH_I89_V23_V35_V76_5K_ac1mA
+di.set_condition_from_filename("045", "current", token=-1)
+
+# NANE35_045_IVnnH_I89_V23_V35_V76_5K_17.77Hz
+di.set_condition_from_filename("045", "frequency", token=-1)
+
 # NANE35_064_IVnhG_V76_I16_V23_V35_10K_-10_f-12
 di.set_condition_from_filename("064", "gate", token=-2, unit="V")
 di.set_condition_from_filename("064", "bottom_gate", token=-2, unit="V")
 di.save_inventory()
 ```
+
+For `current` and `frequency`, unit suffixes are understood automatically:
+`ac1mA` is stored as value `1m` with unit `A`, and `17.77Hz` is stored as
+value `17.77` with unit `Hz`.
 
 For safer extraction from irregular filenames, use a regex with a named
 `value` group:

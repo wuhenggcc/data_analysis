@@ -342,6 +342,45 @@ def test_set_condition_from_filename_token_and_regex_persist(tmp_path):
     assert reloaded.record(file_ids[1]).conditions["bottom_gate"].unit == "V"
 
 
+def test_set_condition_from_filename_parses_unit_suffixed_tokens(tmp_path):
+    di, _, _ = _inventory(
+        tmp_path,
+        [
+            "NANE35_045_IVnnH_I89_V23_V35_V76_5K_ac1mA",
+            "NANE35_046_IVnnH_I89_V23_V35_V76_5K_dc-2uA",
+            "NANE35_047_IVnnH_I89_V23_V35_V76_5K_17.77Hz",
+            "NANE35_048_IVnnH_I89_V23_V35_V76_5K_1.5kHz",
+            "NANE35_049_IVnnH_I89_V23_V35_V76_5K_10u",
+            "NANE35_050_IVnnH_I89_V23_V35_V76_5K_freq17Hz",
+        ],
+    )
+    file_ids = di.inventory["file_id"].tolist()
+
+    di.set_condition_from_filename(file_ids[0], "current", token=-1)
+    di.set_condition_from_filename(file_ids[1], "current", token=-1)
+    di.set_condition_from_filename(file_ids[2], "frequency", token=-1)
+    di.set_condition_from_filename(file_ids[3], "frequency", token=-1)
+    di.set_condition_from_filename(file_ids[4], "current", token=-1, unit="A")
+    di.set_condition_from_filename(
+        file_ids[5],
+        "frequency",
+        pattern=r"freq(?P<value>\d+)(?P<unit>Hz)$",
+    )
+
+    assert di.record(file_ids[0]).conditions["current"].value == "1m"
+    assert di.record(file_ids[0]).conditions["current"].unit == "A"
+    assert di.record(file_ids[1]).conditions["current"].value == "-2u"
+    assert di.record(file_ids[1]).conditions["current"].unit == "A"
+    assert di.record(file_ids[2]).conditions["frequency"].value == "17.77"
+    assert di.record(file_ids[2]).conditions["frequency"].unit == "Hz"
+    assert di.record(file_ids[3]).conditions["frequency"].value == "1.5k"
+    assert di.record(file_ids[3]).conditions["frequency"].unit == "Hz"
+    assert di.record(file_ids[4]).conditions["current"].value == "10u"
+    assert di.record(file_ids[4]).conditions["current"].unit == "A"
+    assert di.record(file_ids[5]).conditions["frequency"].value == "17"
+    assert di.record(file_ids[5]).conditions["frequency"].unit == "Hz"
+
+
 def test_set_condition_from_filename_validates_extraction(tmp_path):
     di, _, _ = _inventory(tmp_path, ["NANE35_064_IVnhG_V76_I16_V23_V35_10K_10u"])
     file_id = di.inventory.loc[0, "file_id"]
@@ -411,6 +450,27 @@ def test_dataset_from_inventory_exports_custom_scalar_conditions(tmp_path):
     assert ds.meta["units"]["gate"] == "V"
     assert ds.meta["units"]["temperature"] == "K"
     assert ds.meta["units"]["field"] == "T"
+
+
+def test_dataset_from_inventory_exports_unit_suffixed_filename_conditions(tmp_path):
+    di, _, _ = _inventory(
+        tmp_path,
+        [
+            "NANE35_045_IVnnH_I89_V23_V35_V76_5K_ac1mA",
+            "NANE35_047_IVnnH_I89_V23_V35_V76_5K_17.77Hz",
+        ],
+    )
+    file_ids = di.inventory["file_id"].tolist()
+    di.set_condition_from_filename(file_ids[0], "current", token=-1)
+    di.set_condition_from_filename(file_ids[1], "frequency", token=-1)
+
+    ds = DataSet.from_inventory(di)
+
+    assert ds.ds.loc[0, "current"].value == 1
+    assert str(ds.ds.loc[0, "current"].scale) == "m"
+    assert ds.ds.loc[1, "frequency"].value == 17.77
+    assert ds.meta["units"]["current"] == "A"
+    assert ds.meta["units"]["frequency"] == "Hz"
 
 
 def test_dataset_from_inventory_applies_record_alias_edits_to_rawdata(tmp_path):
