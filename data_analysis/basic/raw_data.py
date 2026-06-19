@@ -13,6 +13,40 @@ from data_analysis.general import (
 from data_analysis.general.column_alias import parse_header_column, parse_header_columns
 from data_analysis.quantity import PhysNum, PhysScalar, PhysVar, PhysUnit, Scale
 
+
+@dataclass(frozen=True)
+class SweepSegment:
+    direction: str
+    run: int | str = 0
+    start: Real | str | None = None
+    end: Real | str | None = None
+
+    BOUND_KEYWORDS = frozenset({'max', 'min', '-max', '-min'})
+
+    def __post_init__(self):
+        if self.direction not in ('up', 'down'):
+            raise ValueError("direction should be 'up' or 'down'.")
+        if not (
+            isinstance(self.run, int) and not isinstance(self.run, bool)
+            or self.run in ('first', 'last')
+        ):
+            raise ValueError("run should be 'first', 'last', or an integer index.")
+        for name, value in (('start', self.start), ('end', self.end)):
+            if isinstance(value, str):
+                if value not in self.BOUND_KEYWORDS:
+                    supported = ', '.join(sorted(self.BOUND_KEYWORDS))
+                    raise ValueError(
+                        f"Unsupported {name} keyword {value!r}; use one of {supported}."
+                    )
+            elif value is not None and not isinstance(value, Real):
+                raise TypeError(f"{name} should be a real number, extrema keyword, or None.")
+        if isinstance(self.start, Real) and isinstance(self.end, Real):
+            if self.direction == 'up' and self.start > self.end:
+                raise ValueError("An up segment requires start <= end.")
+            if self.direction == 'down' and self.start < self.end:
+                raise ValueError("A down segment requires start >= end.")
+
+
 @dataclass
 class RawDataColumn():
     series: pd.Series
@@ -861,6 +895,111 @@ class RawData():
             positions.extend(range(int(sweep_run['start']), int(sweep_run['end']) + 1))
         positions = list(dict.fromkeys(positions))
         return RawData(self.data.iloc[positions, :].copy(), record=self._inventory_record)
+
+    def extract_sweep_segments(self, col, segments, tolerance=0, min_points=2):
+        """Extract bounded sweep runs and concatenate them in recipe order."""
+        if isinstance(segments, SweepSegment):
+            segments = [segments]
+        else:
+            try:
+                segments = list(segments)
+            except TypeError as exc:
+                raise TypeError("segments should be a SweepSegment or an iterable of them.") from exc
+        if not segments:
+            raise ValueError("At least one SweepSegment is required.")
+        if min_points < 1:
+            raise ValueError("min_points should be at least 1.")
+        if tolerance < 0:
+            raise ValueError("tolerance should be non-negative.")
+
+        column_position = self._resolve_col(col)
+        column_key = self._columns.loc[column_position, 'full']
+        values = self.data.loc[:, column_key].reset_index(drop=True)
+        positions = []
+        seen_positions = set()
+
+        for segment_index, segment in enumerate(segments):
+            if not isinstance(segment, SweepSegment):
+                raise TypeError(
+                    f"Segment {segment_index} should be a SweepSegment, "
+                    f"got {type(segment).__name__}."
+                )
+            runs = self.sweep_runs(
+                col, direction=segment.direction,
+                tolerance=tolerance, min_points=min_points,
+            )
+            if runs.empty:
+                raise ValueError(
+                    f"Segment {segment_index} has no {segment.direction} sweep runs."
+                )
+            try:
+                selected_run = self._select_sweep_runs(runs, segment.run).iloc[0]
+            except IndexError as exc:
+                raise ValueError(
+                    f"Segment {segment_index} cannot select {segment.direction} "
+                    f"run {segment.run!r}; {len(runs)} run(s) are available."
+                ) from exc
+
+            run_start = int(selected_run['start'])
+            run_end = int(selected_run['end'])
+            run_values = values.iloc[run_start:run_end + 1]
+            start = selected_run['x_start'] if segment.start is None else self._resolve_sweep_bound(
+                segment.start, run_values, segment_index, segment.direction,
+            )
+            end = selected_run['x_end'] if segment.end is None else self._resolve_sweep_bound(
+                segment.end, run_values, segment_index, segment.direction,
+            )
+            if segment.direction == 'up' and start > end:
+                raise ValueError(f"Segment {segment_index} requires start <= end.")
+            if segment.direction == 'down' and start < end:
+                raise ValueError(f"Segment {segment_index} requires start >= end.")
+
+            if segment.direction == 'up':
+                mask = (run_values >= start - tolerance) & (run_values <= end + tolerance)
+            else:
+                mask = (run_values <= start + tolerance) & (run_values >= end - tolerance)
+            selected_positions = run_values.index[mask].tolist()
+            if len(selected_positions) < min_points:
+                raise ValueError(
+                    f"Segment {segment_index} contains {len(selected_positions)} point(s) "
+                    f"after clipping; at least {min_points} are required."
+                )
+            for position in selected_positions:
+                if position not in seen_positions:
+                    seen_positions.add(position)
+                    positions.append(position)
+
+        result = RawData(
+            self.data.iloc[positions, :].copy(),
+            record=self._inventory_record,
+        )
+        result._columns = self._columns.copy(deep=True)
+        result._verify_columns()
+        return result
+
+    @staticmethod
+    def _resolve_sweep_bound(bound, run_values, segment_index, direction):
+        if not isinstance(bound, str):
+            return bound
+        clean_values = run_values.dropna()
+        if bound in ('max', 'min'):
+            candidates = clean_values.loc[clean_values > 0]
+            side = 'positive'
+        else:
+            candidates = clean_values.loc[clean_values < 0]
+            side = 'negative'
+        if candidates.empty:
+            raise ValueError(
+                f"Segment {segment_index} cannot resolve {bound!r}: selected "
+                f"{direction} run has no nonzero {side} values."
+            )
+        if bound == 'max':
+            return candidates.max()
+        if bound == 'min':
+            return candidates.min()
+        if bound == '-max':
+            return candidates.min()
+        return candidates.max()
 
     @staticmethod
     def _select_sweep_runs(runs, run):

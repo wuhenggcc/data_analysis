@@ -95,6 +95,201 @@ for alias in measures:
     ds.show_legend(ax)
 ```
 
+## Unit-Aware Analysis
+
+`RawData` columns carry physical-variable and unit metadata. Column expressions
+therefore calculate both the numeric values and the resulting unit. SI prefixes
+are parsed automatically, and common derived units are resolved through their
+seven-base-quantity dimensional signatures.
+
+```python
+import pandas as pd
+
+from data_analysis import RawData
+from data_analysis.quantity import PhysScalar, PhysUnit
+
+rd = RawData(pd.DataFrame({
+    "current (uA)": [1, 2, 4],
+    "voltage (mV)": [2, 6, 16],
+}))
+
+rd["resistance"] = rd["voltage"] / rd["current"]
+print(rd.data["resistance (kOhm)"])
+
+assert str(PhysUnit.from_str("mV") / PhysUnit.from_str("uA")) == "kOhm"
+```
+
+Supported unit algebra includes common SI units such as `Hz`, `N`, `Pa`, `J`,
+`W`, `C`, `V`, `Ohm`, `F`, `H`, `S`, and `Wb`, together with project units such
+as `T`, `Oe`, `deg`, `%`, and `a.u.`. For example, `V / A` resolves to `Ohm`
+and `W / A` resolves to `V`.
+
+### Scalars With Units
+
+A plain number is dimensionless, so dividing a voltage column by `2.0` keeps a
+voltage unit. Use `PhysScalar` when the scalar itself represents a physical
+quantity:
+
+```python
+rd["half_voltage"] = rd["voltage"] / 2.0
+
+current = PhysScalar(1, "uA")
+rd["resistance_at_1uA"] = rd["voltage"] / current
+
+# Compact equivalent:
+rd["resistance_at_2uA"] = rd["voltage"] / PhysScalar.from_str("2uA")
+```
+
+Assigning an explicit target unit rescales the calculated values:
+
+```python
+rd["resistance_ohm (Ohm)"] = rd["voltage"] / PhysScalar(1, "uA")
+```
+
+Addition and subtraction require compatible dimensions and convert the right
+operand to the left operand's display scale. Multiplication and division infer
+the corresponding derived unit.
+
+### Derived Columns And Batch Operations
+
+Derivatives use the same unit algebra. This example creates `dV/dI` with a
+resistance unit:
+
+```python
+rd.derivative("voltage", "current", result_key="dV_dI")
+```
+
+Apply the same expression or derivative to selected `RawData` rows in a
+`DataSet`:
+
+```python
+ds.apply_raw_expr(
+    "resistance",
+    lambda raw: raw["voltage"] / raw["current"],
+    file_ids="all",
+)
+
+ds.apply_raw_derivative(
+    "dV_dI",
+    ycol="voltage",
+    xcol="current",
+    file_ids="all",
+)
+```
+
+The batch methods add the generated column to every selected `RawData` and
+store its per-row column position in `idx_resistance` or `idx_dV_dI`. Missing
+aliases and invalid unit operations raise errors with dataset row/file context.
+
+### Multi-Curve Plotting
+
+Labels and colors can be supplied once or per curve. Legends appear
+automatically when labels are available; pass `legend=None` to suppress them.
+Compatible units are normalized to the first curve's display unit without
+modifying stored data, or can be selected explicitly with `xunit` and `yunit`.
+
+```python
+fig, ax = ds.shows(
+    [0, 1, 2],
+    "current",
+    "voltage",
+    labels=["2 K", "4 K", "6 K"],
+    colors=["navy", "teal", "orange"],
+    xunit="uA",
+    yunit="mV",
+)
+```
+
+For dense parameter sweeps, replace a long legend with a physical-symbol
+colorbar:
+
+```python
+fig, ax = ds.shows(
+    "all",
+    "current",
+    "voltage",
+    legend="colorbar",
+    colorby="temperature",
+    cmap="viridis",
+)
+```
+
+Dataset column metadata renders the colorbar as a physical quantity, for
+example `$T\ \mathrm{(K)}$` for temperature or `$B\ \mathrm{(T)}$` for field.
+An explicit `cbar_label` overrides this generated label.
+
+Twin-axis curves contribute to one consolidated legend on the primary axis:
+
+```python
+fig, ax = ds.show(0, "current", "voltage", label="voltage")
+ax2 = ds.add_twin(ax, 0, "current", "resistance", label="resistance")
+ds.show_legend(ax, loc="best")
+```
+
+`add_show()`, `add_shows()`, and `add_twin()` use the same temporary
+`color`/`colors` and `label`/`labels` rules as the corresponding `show` methods;
+plot-time styling does not overwrite stored metadata.
+
+### Sweep Detection And Segment Extraction
+
+`RawData.sweep_runs()` identifies monotonic `up` and `down` runs while allowing
+a numeric tolerance for flat or noisy points. Extract a complete branch with
+`extract_sweep()`:
+
+```python
+descending = rd.extract_sweep("current", "down", run="first")
+descending.show("current", "voltage")
+```
+
+Use `SweepSegment` to clip ranges inside runs and concatenate them in a chosen
+order. Bounds are inclusive and expressed in the selected column's display
+unit:
+
+```python
+from data_analysis import SweepSegment
+
+segments = [
+    SweepSegment("up", run=0, start=0, end="max"),
+    SweepSegment("down", run=0, start=0, end="-max"),
+]
+
+selected = rd.extract_sweep_segments("current", segments)
+selected.show("current", "voltage")
+```
+
+Symbolic bounds are resolved independently from the selected run, excluding
+zero and NaN values:
+
+- `"max"`: largest positive run value.
+- `"min"`: smallest positive run value.
+- `"-max"`: most negative run value.
+- `"-min"`: negative run value closest to zero.
+
+Keywords can be used for either `start` or `end`. This is useful when repeated
+cycles have different amplitudes because each segment follows the extrema of
+its own selected run.
+
+For a measurement acquired as `0 -> 100 -> -100 -> 0`, this produces the
+ordered trace `0 -> 100`, followed by only the `0 -> -100` portion of the
+descending run. Source row order, units, labels, and colors are preserved.
+
+Apply the same segment recipe to a dataset without modifying its original
+`data` column:
+
+```python
+ds.extract_raw_sweep_segments(
+    "current",
+    segments,
+    result_data_key="data_selected",
+)
+
+ds.data_key = "data_selected"
+fig, ax = ds.shows("all", "current", "voltage")
+
+# Restore the original RawData column when finished.
+ds.data_key = "data"
+```
+
 ## Measurement Series and Auto Plotting
 
 `DataSet` is the generic container for inventory rows and raw data. Registered

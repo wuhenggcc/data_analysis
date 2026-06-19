@@ -1045,6 +1045,34 @@ class DataSet():
             catches=(KeyError, ValueError),
         )
 
+    def extract_raw_sweep_segments(self, col, segments, file_ids=None,
+                                   data_key=None, result_data_key=None,
+                                   tolerance=0, min_points=2):
+        if data_key is None:
+            data_key = self.data_key
+        if result_data_key is None:
+            result_data_key = f"{data_key}_segments"
+        self._ensure_object_column(result_data_key)
+        self._meta.setdefault('data_keys', [])
+        if result_data_key not in self._meta['data_keys']:
+            self._meta['data_keys'].append(result_data_key)
+
+        def operation(raw_data, position):
+            extracted = raw_data.extract_sweep_segments(
+                col, segments, tolerance=tolerance, min_points=min_points,
+            )
+            self.data_set.at[position, result_data_key] = extracted
+            return extracted
+
+        return self._apply_rawdata_operation(
+            "extract raw sweep segments",
+            operation,
+            file_ids=file_ids,
+            data_key=data_key,
+            result_name=result_data_key,
+            catches=(KeyError, TypeError, ValueError),
+        )
+
     def _apply_rawdata_operation(self, action, operation, file_ids=None, data_key=None, result_name=None, catches=(Exception,)):
         if data_key is None:
             data_key = self.data_key

@@ -6,7 +6,7 @@ from .curves import (
     AllRowsByMeasure, PairMeasuresByRow, AllMeasuresByRow
 )
 from .basic import (
-    DataSet, RawData, AbDataSeries
+    DataSet, RawData, SweepSegment, AbDataSeries
 )
 from .initialization import (
     DataInventory, PeakInventory
