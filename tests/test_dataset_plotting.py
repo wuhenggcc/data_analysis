@@ -199,6 +199,110 @@ class TestDataSetPlotting(unittest.TestCase):
         with self.assertRaises(TypeError):
             ds.shows("all", "current", "voltage")
 
+    def test_plural_styles_are_per_call_and_do_not_mutate_dataset(self):
+        ds = DataSet(pd.DataFrame({
+            "file_id": ["a", "b"],
+            "label": ["stored-a", "stored-b"],
+            "color": ["black", "grey"],
+            "data": [_plot_raw(), _plot_raw()],
+        }))
+
+        _, ax = ds.shows(
+            "all", "current", "voltage",
+            colors=["red", "blue"], labels=["A", "B"],
+        )
+
+        self.assertEqual([line.get_color() for line in ax.lines], ["red", "blue"])
+        self.assertEqual([line.get_label() for line in ax.lines], ["A", "B"])
+        self.assertEqual(ds.ds["color"].tolist(), ["black", "grey"])
+        self.assertEqual(ds.ds["label"].tolist(), ["stored-a", "stored-b"])
+
+    def test_singular_style_applies_to_every_curve(self):
+        ds = DataSet(pd.DataFrame({
+            "file_id": ["a", "b"],
+            "data": [_plot_raw(), _plot_raw()],
+        }))
+
+        _, ax = ds.shows("all", "current", "voltage", color="green", label="trace")
+
+        self.assertEqual([line.get_color() for line in ax.lines], ["green", "green"])
+        self.assertEqual([line.get_label() for line in ax.lines], ["trace", "trace"])
+
+    def test_add_shows_uses_same_style_and_unit_pipeline(self):
+        ds = DataSet(pd.DataFrame({
+            "file_id": ["a", "b"],
+            "data": [_plot_raw("mV"), _plot_raw("V")],
+        }))
+        fig, ax = plt.subplots()
+
+        returned_ax = ds.add_shows(
+            ax, "all", "current", "voltage",
+            colors=["red", "blue"], labels=["milli", "base"],
+        )
+
+        self.assertIs(returned_ax, ax)
+        self.assertEqual(list(ax.lines[1].get_ydata()), [1000, 2000])
+        self.assertEqual([line.get_color() for line in ax.lines], ["red", "blue"])
+        self.assertEqual(
+            [text.get_text() for text in ax.get_legend().texts],
+            ["milli", "base"],
+        )
+
+    def test_dataset_add_twin_shows_explicit_label_on_primary_axis(self):
+        ds = DataSet(pd.DataFrame({
+            "file_id": ["a"],
+            "data": [_plot_raw()],
+        }))
+        _, ax = plt.subplots()
+
+        ax2 = ds.add_twin(
+            ax, "a", "current", "voltage", label="twin voltage",
+        )
+
+        self.assertEqual(ax2.lines[0].get_label(), "twin voltage")
+        self.assertEqual(
+            [text.get_text() for text in ax.get_legend().texts],
+            ["twin voltage"],
+        )
+        self.assertIsNone(ax2.get_legend())
+
+    def test_dataset_add_shows_legend_none_suppresses_labels(self):
+        ds = DataSet(pd.DataFrame({
+            "file_id": ["a", "b"],
+            "data": [_plot_raw(), _plot_raw()],
+        }))
+        _, ax = plt.subplots()
+
+        ds.add_shows(
+            ax, "all", "current", "voltage",
+            labels=["A", "B"], legend=None,
+        )
+
+        self.assertIsNone(ax.get_legend())
+
+    def test_style_length_mismatch_is_rejected(self):
+        ds = DataSet(pd.DataFrame({
+            "file_id": ["a", "b"],
+            "data": [_plot_raw(), _plot_raw()],
+        }))
+
+        with self.assertRaisesRegex(ValueError, "colors must contain 2 values"):
+            ds.shows("all", "current", "voltage", colors=["red"])
+
+    def test_custom_axis_labels_do_not_leak_to_matplotlib_line(self):
+        ds = DataSet(pd.DataFrame({
+            "file_id": ["a", "b"],
+            "data": [_plot_raw(), _plot_raw()],
+        }))
+
+        _, ax = ds.shows(
+            "all", "current", "voltage",
+            xlabel="Applied current", ylabel="Measured voltage",
+        )
+
+        self.assertIn("Applied current", ax.get_xlabel())
+        self.assertIn("Measured voltage", ax.get_ylabel())
+
 
 if __name__ == "__main__":
     unittest.main()

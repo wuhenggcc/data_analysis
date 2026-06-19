@@ -6,7 +6,10 @@ import os
 from dataclasses import dataclass
 from numbers import Real
 
-from data_analysis.general import (axes_default, check_iter, linear_fit, read_data, check_fig_ax)
+from data_analysis.general import (
+    axes_default, check_iter, combined_legend, linear_fit, read_data,
+    register_twin_axis,
+)
 from data_analysis.general.column_alias import parse_header_column, parse_header_columns
 from data_analysis.quantity import PhysNum, PhysScalar, PhysVar, PhysUnit, Scale
 
@@ -408,112 +411,123 @@ class RawData():
             self.set_unit(col, str(new_scale.scale)+self._columns['unit'][col]._var.unit)
         self._verify_columns()
 
-    def show(self, xcols, ycols, plottype='xy', **kwargs):
+    def plot(self, xcols, ycols, *, ax=None, fig=None, plottype='xy',
+             colors=None, labels=None, legend='auto', **kwargs):
+        """Plot one or more column pairs with consistent per-call styling."""
         xcols = self._resolve_cols(xcols)
         ycols = self._resolve_cols(ycols)
         if len(xcols) != len(ycols):
             raise ValueError(f"x ({len(xcols)}) have different shape with y ({len(ycols)}).")
-        kwargs = self._check_params(ycols, **kwargs)
-        self.fig, ax, kwargs = check_fig_ax(**kwargs)
-        match plottype:
-            case 'xy':
-                func = self.plot_xy
-            case 'iv'|'IV':
-                func = self.plot_iv
-            case 'ivflip':
-                func = self.plot_ivflip
-            case _:
-                raise ValueError(f"{plottype} is not supported!")
-        for col in zip(xcols, ycols):
-            if self.columns.loc[col[1], 'color'] != '':
-                kwargs['color'] = self.columns.loc[col[1], 'color']
-            if self.columns.loc[col[1], 'label'] != '':
-                kwargs['label'] = self.columns.loc[col[1], 'label']
-            func(ax, col[0], col[1], **kwargs)
-            try:
-                kwargs.pop('color')
-                kwargs.pop('label')
-            except KeyError:
-                pass
+        if not xcols:
+            raise ValueError("At least one x/y column pair is required.")
+
+        if ax is None:
+            if fig is not None:
+                raise ValueError("ax is required when fig is provided.")
+            fig, ax = plt.subplots(figsize=(5, 5))
+        elif fig is None:
+            fig = ax.figure
+        elif ax.figure is not fig:
+            raise ValueError("fig and ax must belong to the same Matplotlib figure.")
+
+        line_color = kwargs.pop('color', None)
+        line_label = kwargs.pop('label', None)
+        if colors is not None and line_color is not None:
+            raise ValueError("Use either color= or colors=, not both.")
+        if labels is not None and line_label is not None:
+            raise ValueError("Use either label= or labels=, not both.")
+        colors = self._plot_styles(
+            colors if colors is not None else line_color,
+            len(ycols), 'colors', self._column_styles(ycols, 'color'),
+        )
+        labels = self._plot_styles(
+            labels if labels is not None else line_label,
+            len(ycols), 'labels', self._column_styles(ycols, 'label'),
+        )
+
+        xlabel = kwargs.pop('xlabel', None)
+        ylabel = kwargs.pop('ylabel', None)
+        requested_xunit = kwargs.pop('xunit', None)
+        requested_yunit = kwargs.pop('yunit', None)
+        xunit = self._common_plot_unit(xcols, requested_xunit, 'x')
+        yunit = self._common_plot_unit(ycols, requested_yunit, 'y')
+
+        normalized_type = plottype.lower()
+        if normalized_type not in ('xy', 'iv', 'ivflip'):
+            raise ValueError(f"{plottype} is not supported!")
+        if normalized_type == 'iv':
+            ax.axhline(y=0, color='grey', ls='--')
+            ax.axvline(x=0, color='grey', ls='--')
+
+        for index, (xcol, ycol) in enumerate(zip(xcols, ycols)):
+            line_kwargs = dict(kwargs)
+            if colors[index] not in (None, ''):
+                line_kwargs['color'] = colors[index]
+            if labels[index] not in (None, ''):
+                line_kwargs['label'] = labels[index]
+            if normalized_type == 'ivflip':
+                self.plot_ivflip(ax, xcol, ycol, **line_kwargs)
+            else:
+                xdata, ydata, line_kwargs = self.get_plot_series(
+                    xcol, ycol, xunit=xunit, yunit=yunit, **line_kwargs,
+                )
+                ax.plot(xdata, ydata, **line_kwargs)
+
+        self.set_axis_labels(
+            ax, xcols[0], ycols[0], xlabel, ylabel,
+            xunit=xunit.latex, yunit=yunit.latex,
+        )
+        if legend in ('auto', 'normal') and (
+            legend == 'normal' or any(label not in (None, '') for label in labels)
+        ):
+            self.show_legends(ax)
+        elif legend not in ('auto', 'normal', None):
+            raise ValueError("legend must be 'auto', 'normal', or None.")
         axes_default(ax)
-        return self.fig, ax
+        self.fig = fig
+        return fig, ax
+
+    def show(self, xcols, ycols, plottype='xy', **kwargs):
+        return self.plot(xcols, ycols, plottype=plottype, **kwargs)
 
     def add_show(self, ax, xcols, ycols, **kwargs):
-        """
-        colors:
-        labels:
-        """
-        xcols = self._resolve_cols(xcols)
-        ycols = self._resolve_cols(ycols)
-        if len(xcols) != len(ycols):
-            raise ValueError(f"x ({len(xcols)}) have different shape with y ({len(ycols)}).")
-        kwargs = self._check_params(ycols, **kwargs)
-        for col in zip(xcols, ycols):
-            if self.columns.loc[col[1], 'color'] != '':
-                kwargs['color'] = self.columns.loc[col[1], 'color']
-            if self.columns.loc[col[1], 'label'] != '':
-                kwargs['label'] = self.columns.loc[col[1], 'label']
-            self.plot_simple(ax, col[0], col[1], **kwargs)
-            try:
-                kwargs.pop('color')
-                kwargs.pop('label')
-            except KeyError:
-                pass
-    
-    def _check_params(self, ycols, **kwargs):
-        colors = kwargs.get('colors')
-        labels = kwargs.get('labels')
-        if colors is not None:
-            colors = check_iter(colors)
-            for item in zip(ycols, colors):
-                self.set_color(item[0], item[1])
-            kwargs.pop('colors')
-        if labels is not None:
-            labels = check_iter(labels)
-            for item in zip(ycols, labels):
-                self.set_label(item[0], item[1])
-            kwargs.pop('labels')
-        return kwargs
-    
-    def _check_fig_ax(self, **kwargs):
-        self.fig = kwargs.get('fig')
-        ax = kwargs.get('ax')
-        if self.fig is None:
-            if ax is None:
-                self.fig, ax = plt.subplots()
-                self.fig.set_size_inches(5,5)
-            else:
-                raise KeyError(r"ax should be provided!")
-        else:
-            if ax is None:
-                raise KeyError(r"fig should be provided!")
-            else:
-                kwargs.pop('fig')
-                kwargs.pop('ax')
-        return self.fig, ax, kwargs
+        _, ax = self.plot(xcols, ycols, ax=ax, **kwargs)
+        return ax
+
+    @staticmethod
+    def _plot_styles(values, count, name, defaults):
+        if values is None:
+            return list(defaults)
+        if isinstance(values, str) or not hasattr(values, '__iter__'):
+            return [values] * count
+        values = list(values)
+        if len(values) != count:
+            raise ValueError(f"{name} must contain {count} values, got {len(values)}.")
+        return values
+
+    def _column_styles(self, columns, key):
+        return [self._columns.loc[column, key] for column in columns]
+
+    def _common_plot_unit(self, columns, requested_unit, axis_name):
+        units = [self._columns.loc[column, 'unit'] for column in columns]
+        target = requested_unit
+        if target is None:
+            target = units[0]
+        elif not isinstance(target, PhysUnit):
+            target = PhysUnit.from_str(target)
+        for unit in units:
+            if unit.dimension != target.dimension:
+                raise TypeError(
+                    f"Can't plot {axis_name}-axis data with incompatible units "
+                    f"({unit}, {target})."
+                )
+        return target
 
     def add_twin(self, ax, xcols, ycols, **kwargs):
-        xcols = self._resolve_cols(xcols)
-        ycols = self._resolve_cols(ycols)
         ax2 = ax.twinx()
-        # self.add_show(ax2, xcols, ycols, **kwargs)
-        kwargs = self._check_params(ycols, **kwargs)
-        for col in zip(xcols, ycols):
-            if self.columns.loc[col[1], 'color'] != '':
-                kwargs['color'] = self.columns.loc[col[1], 'color']
-            if self.columns.loc[col[1], 'label'] != '':
-                kwargs['label'] = self.columns.loc[col[1], 'label']
-            self.plot_simple(ax2, col[0], col[1], **kwargs)
-            try:
-                kwargs.pop('color')
-                kwargs.pop('label')
-            except KeyError:
-                pass
+        register_twin_axis(ax, ax2)
+        self.plot(xcols, ycols, ax=ax2, **kwargs)
         axes_default(ax2, twinx=True)
-        twinylabel = self._columns.loc[ycols[-1], 'variable'].abvar
-        twinyunit = self._columns.loc[ycols[-1], 'unit'].latex
-        twinylabel = "$%s\\ \\mathrm{(%s)}$" % (twinylabel, twinyunit)
-        ax2.set_ylabel(twinylabel, fontsize=15)
         return ax2
     
     def plot_simple(self, ax, xcol, ycol, **kwargs):
@@ -689,7 +703,7 @@ class RawData():
         else:
             kwargs['fontsize'] = fontsize
         ft = fm.FontProperties(family='Arial',size=kwargs['fontsize'])
-        ax.legend(prop=ft, **kwargs)
+        return combined_legend(ax, prop=ft, **kwargs)
 
     def save_fig(self, filepath, filename, fig_type=None):
         if not os.path.exists(filepath):

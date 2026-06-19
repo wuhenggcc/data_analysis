@@ -11,6 +11,47 @@ from matplotlib.ticker import AutoMinorLocator
 mpl.rcParams['pdf.fonttype'] = 42
 
 
+def register_twin_axis(primary_ax, twin_ax):
+	"""Register a project-created twin axis with its primary legend host."""
+	host = getattr(primary_ax, '_data_analysis_legend_host', primary_ax)
+	twins = getattr(host, '_data_analysis_twin_axes', None)
+	if twins is None:
+		twins = []
+		setattr(host, '_data_analysis_twin_axes', twins)
+	if twin_ax not in twins:
+		twins.append(twin_ax)
+	setattr(twin_ax, '_data_analysis_legend_host', host)
+	return host
+
+
+def combined_legend(ax, *, deduplicate=True, **kwargs):
+	"""Render one legend for a primary axis and its registered twins."""
+	host = getattr(ax, '_data_analysis_legend_host', ax)
+	registered = getattr(host, '_data_analysis_twin_axes', [])
+	axes = [host] + [item for item in registered if item in host.figure.axes]
+	handles = []
+	labels = []
+	seen = set()
+	for current_ax in axes:
+		current_handles, current_labels = current_ax.get_legend_handles_labels()
+		for handle, label in zip(current_handles, current_labels):
+			if not label or label.startswith('_'):
+				continue
+			if deduplicate and label in seen:
+				continue
+			seen.add(label)
+			handles.append(handle)
+			labels.append(label)
+
+	for current_ax in axes:
+		legend = current_ax.get_legend()
+		if legend is not None:
+			legend.remove()
+	if not handles:
+		return None
+	return host.legend(handles, labels, **kwargs)
+
+
 def axes_default(ax, spine_width=None, tick_fs=None, twinx=False, inset=False, minorlocator=2):
 	if spine_width is None:
 		spine_width = 1

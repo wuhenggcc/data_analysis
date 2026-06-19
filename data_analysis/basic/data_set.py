@@ -9,8 +9,7 @@ import matplotlib as mpl
 
 from .raw_data import RawData
 from data_analysis.general import (axes_default, check_iter,
-                                make_colors, check_fig_ax,
-                                check_colors_labels)
+                                combined_legend, make_colors)
 from data_analysis.quantity import PhysNum, PhysVar, PhysUnit, Scale
 from data_analysis.initialization import DataInventory
 
@@ -585,7 +584,7 @@ class DataSet():
         ol_threshold: (default: 1e35)
         """
         position = self._position_from_file_id(file_id)
-        self.data_set.loc[position, self.data_key].add_show(ax, xcol, ycol, **kwargs)
+        return self.data_set.loc[position, self.data_key].add_show(ax, xcol, ycol, **kwargs)
     
     def add_twin(self, ax, file_id, xcol, ycol, **kwargs):
         """
@@ -603,43 +602,11 @@ class DataSet():
         mask_ol: (default: False)
         ol_threshold: (default: 1e35)
         """
-        self.fig, ax, kwargs = check_fig_ax(**kwargs)
-        if plottype == 'iv':
-            ax.axhline(y=0, color='grey', ls='--')
-            ax.axvline(x=0, color='grey', ls='--')
         positions = self._positions_from_file_ids(file_ids)
-        plot_options, kwargs = self._pop_multi_plot_options(kwargs)
-        kwargs = self._check_params(positions, **kwargs)
-        xunits, yunits = self._resolve_plot_units(
-            positions,
-            [xcol] * len(positions),
-            [ycol] * len(positions),
-            plot_options['xunit'],
-            plot_options['yunit'],
-            plot_options['normalize_units'],
+        return self._plot_many(
+            positions, [xcol] * len(positions), [ycol] * len(positions),
+            plottype=plottype, markers=markers, **kwargs,
         )
-        colors, labels, colorbar = self._prepare_multi_plot_style(
-            positions,
-            plot_options,
-            kwargs.pop('colors', None),
-            kwargs.pop('labels', None),
-        )
-        if markers is not None:
-            markers = check_iter(markers)
-        for position_count, position in enumerate(positions):
-            plot_kwargs = dict(kwargs)
-            if colors[position_count] != '':
-                plot_kwargs['color'] = colors[position_count]
-            if labels[position_count] != '':
-                plot_kwargs['label'] = labels[position_count]
-            if markers is not None:
-                plot_kwargs['marker'] = markers[position_count]
-                plot_kwargs['fillstyle'] = 'none'
-            self._plot_raw_curve(ax, position, xcol, ycol, xunits, yunits, plot_kwargs)
-        self._set_common_axis_labels(ax, positions[0], xcol, ycol, xunits, yunits)
-        self._apply_multi_plot_legend(ax, labels, plot_options, colorbar)
-        axes_default(ax)
-        return self.fig, ax
     
     def add_shows(self, ax, file_ids, xcol, ycol, **kwargs):
         """
@@ -648,27 +615,50 @@ class DataSet():
         ol_threshold: (default: 1e35)
         """
         positions = self._positions_from_file_ids(file_ids)
-        kwargs = self._check_params(positions, **kwargs)
-        for position in positions:
-            if self.data_set.loc[position, 'color'] != '':
-                kwargs['color'] = self.data_set.loc[position, 'color']
-            if self.data_set.loc[position, 'label'] != '':
-                kwargs['label'] = self.data_set.loc[position, 'label']
-            self.data_set.loc[position, self.data_key].plot_simple(ax, xcol, ycol, **kwargs)
-            try:
-                kwargs.pop('color')
-                kwargs.pop('label')
-            except KeyError:
-                pass
+        _, ax = self._plot_many(
+            positions, [xcol] * len(positions), [ycol] * len(positions),
+            ax=ax, **kwargs,
+        )
+        return ax
     
     def shows_array(self, file_ids, xcols, ycols, plottype=None, **kwargs):
-        self.fig, ax, kwargs = check_fig_ax(**kwargs)
-        if plottype == 'iv':
-            ax.axhline(y=0, color='grey', ls='--')
-            ax.axvline(x=0, color='grey', ls='--')
         positions = self._positions_from_file_ids(file_ids)
         xcols = list(check_iter(xcols))
         ycols = list(check_iter(ycols))
+        return self._plot_many(positions, xcols, ycols, plottype=plottype, **kwargs)
+
+    def _plot_many(self, positions, xcols, ycols, *, ax=None, fig=None,
+                   plottype=None, markers=None, **kwargs):
+        """Plot aligned ``(DataSet row, x column, y column)`` triples."""
+        positions = list(positions)
+        xcols = list(xcols)
+        ycols = list(ycols)
+        if not positions:
+            raise ValueError("At least one DataSet row is required for plotting.")
+        if not (len(positions) == len(xcols) == len(ycols)):
+            raise ValueError(
+                "positions, xcols, and ycols must have the same length "
+                f"({len(positions)}, {len(xcols)}, {len(ycols)})."
+            )
+        if ax is None:
+            if fig is not None:
+                raise ValueError("ax is required when fig is provided.")
+            fig, ax = plt.subplots(figsize=(5, 5))
+        elif fig is None:
+            fig = ax.figure
+        elif ax.figure is not fig:
+            raise ValueError("fig and ax must belong to the same Matplotlib figure.")
+        self.fig = fig
+
+        normalized_type = 'xy' if plottype is None else plottype.lower()
+        if normalized_type not in ('xy', 'iv'):
+            raise ValueError(f"{plottype} is not supported for multi-row plotting.")
+        if normalized_type == 'iv':
+            ax.axhline(y=0, color='grey', ls='--')
+            ax.axvline(x=0, color='grey', ls='--')
+
+        xlabel = kwargs.pop('xlabel', None)
+        ylabel = kwargs.pop('ylabel', None)
         plot_options, kwargs = self._pop_multi_plot_options(kwargs)
         xunits, yunits = self._resolve_plot_units(
             positions,
@@ -678,19 +668,37 @@ class DataSet():
             plot_options['yunit'],
             plot_options['normalize_units'],
         )
-        colors, labels, kwargs = check_colors_labels(**kwargs)
-        colors, labels, colorbar = self._prepare_multi_plot_style(positions, plot_options, colors, labels)
+        colors = kwargs.pop('colors', None)
+        labels = kwargs.pop('labels', None)
+        line_color = kwargs.pop('color', None)
+        line_label = kwargs.pop('label', None)
+        if colors is not None and line_color is not None:
+            raise ValueError("Use either color= or colors=, not both.")
+        if labels is not None and line_label is not None:
+            raise ValueError("Use either label= or labels=, not both.")
+        colors, labels, colorbar = self._prepare_multi_plot_style(
+            positions, plot_options,
+            colors if colors is not None else line_color,
+            labels if labels is not None else line_label,
+        )
         xshifts, yshifts, kwargs = self._check_xyshifts(positions, **kwargs)
+        markers = RawData._plot_styles(markers, len(positions), 'markers', [None] * len(positions))
         for position_count, item in enumerate(zip(positions, xcols, ycols)):
             plot_kwargs = dict(kwargs)
-            if colors[position_count] != '':
+            if colors[position_count] not in (None, ''):
                 plot_kwargs['color'] = colors[position_count]
-            if labels[position_count] != '':
+            if labels[position_count] not in (None, ''):
                 plot_kwargs['label'] = labels[position_count]
+            if markers[position_count] not in (None, ''):
+                plot_kwargs['marker'] = markers[position_count]
+                plot_kwargs.setdefault('fillstyle', 'none')
             plot_kwargs['xshift'] = xshifts[position_count]
             plot_kwargs['yshift'] = yshifts[position_count]
             self._plot_raw_curve(ax, item[0], item[1], item[2], xunits, yunits, plot_kwargs)
-        self._set_common_axis_labels(ax, positions[0], xcols[0], ycols[0], xunits, yunits)
+        self._set_common_axis_labels(
+            ax, positions[0], xcols[0], ycols[0], xunits, yunits,
+            xlabel=xlabel, ylabel=ylabel,
+        )
         self._apply_multi_plot_legend(ax, labels, plot_options, colorbar)
         axes_default(ax)
         return self.fig, ax
@@ -711,20 +719,23 @@ class DataSet():
         return options, kwargs
 
     def _prepare_multi_plot_style(self, positions, plot_options, colors=None, labels=None):
-        labels = self._plot_labels(positions, labels)
+        labels = RawData._plot_styles(
+            labels, len(positions), 'labels', self._plot_labels(positions),
+        )
+        labels = ['' if pd.isna(label) else label for label in labels]
         if plot_options['legend'] == 'colorbar':
             colors, colorbar = self._colorbar_colors(positions, plot_options)
         else:
             colorbar = None
-            if colors is None:
-                colors = self.data_set.loc[positions, 'color'].tolist()
+            colors = RawData._plot_styles(
+                colors, len(positions), 'colors',
+                self.data_set.loc[positions, 'color'].tolist(),
+            )
         return list(colors), labels, colorbar
 
     def _plot_labels(self, positions, labels=None):
         if labels is None:
             labels = self.data_set.loc[positions, 'label'].tolist()
-        else:
-            labels = check_iter(labels)
         return ['' if pd.isna(label) else label for label in labels]
 
     def _colorbar_colors(self, positions, plot_options):
@@ -794,10 +805,14 @@ class DataSet():
             return None
         return units[-1]
 
-    def _set_common_axis_labels(self, ax, position, xcol, ycol, xunit, yunit):
+    def _set_common_axis_labels(self, ax, position, xcol, ycol, xunit, yunit,
+                                xlabel=None, ylabel=None):
         xunit_label = xunit.latex if xunit is not None else None
         yunit_label = yunit.latex if yunit is not None else None
-        self.set_axis_labels(ax, position, xcol, ycol, xunit=xunit_label, yunit=yunit_label)
+        self.set_axis_labels(
+            ax, position, xcol, ycol, xlabel=xlabel, ylabel=ylabel,
+            xunit=xunit_label, yunit=yunit_label,
+        )
 
     def create_labels(self, infos, file_ids=None, prefix=None, suffix=None, new_scale=None, digits=None, infoprefix=None, infosuffix=None, rows=None):
         """too complicate"""
@@ -859,42 +874,16 @@ class DataSet():
             self.data_set.loc[position,'label'] = label
         self._set_or_add_column_metadata('label')
 
-    def _check_params(self, positions, **kwargs):
-        colors = kwargs.get('colors')
-        labels = kwargs.get('labels')
-        if colors is not None:
-            self.set_colors(positions, colors)
-            kwargs.pop('colors')
-        if labels is not None:
-            self.set_labels(positions, labels)
-            kwargs.pop('labels')
-        return kwargs
-
     def _check_xyshifts(self, positions, **kwargs):
-        xshift = kwargs.get('xshift')
-        yshift = kwargs.get('yshift')
-        xshifts = kwargs.get('xshifts')
-        yshifts = kwargs.get('yshifts')
-        if xshift is None:
-            temp_xshifts = [None for position in positions]
-        else:
-            temp_xshifts = [xshift for position in positions]
-            kwargs.pop('xshift')
-        if yshift is None:
-            temp_yshifts = [None for position in positions]
-        else:
-            temp_yshifts = [yshift for position in positions]
-            kwargs.pop('yshift')
-        if xshifts is None:
-            xshifts = temp_xshifts
-        else:
-            xshifts = check_iter(xshifts)
-            kwargs.pop('xshifts')
-        if yshifts is None:
-            yshifts = temp_yshifts
-        else:
-            yshifts = check_iter(yshifts)
-            kwargs.pop('yshifts')
+        count = len(positions)
+        xshift = kwargs.pop('xshift', 0)
+        yshift = kwargs.pop('yshift', 0)
+        xshifts = RawData._plot_styles(
+            kwargs.pop('xshifts', None), count, 'xshifts', [xshift] * count,
+        )
+        yshifts = RawData._plot_styles(
+            kwargs.pop('yshifts', None), count, 'yshifts', [yshift] * count,
+        )
         return xshifts, yshifts, kwargs
         
     def _create_shifts(positions, shift):
@@ -1102,7 +1091,7 @@ class DataSet():
         else:
             kwargs['fontsize'] = fontsize
         ft = fm.FontProperties(family='Arial',size=kwargs['fontsize'])
-        ax.legend(prop=ft, **kwargs)
+        return combined_legend(ax, prop=ft, **kwargs)
 
     def auto_scale_info(self, datacol, new_scale=None, digits=None):
         if isinstance(datacol, int):
