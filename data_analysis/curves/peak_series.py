@@ -146,7 +146,6 @@ class PeakSeries(DataSet):
         peaks.set_label(2,f"${PeakSeries._label_map['ylabel'][self.type+'_n']}$")
         peaks.set_label(3,f"$|{PeakSeries._label_map['ylabel'][self.type+'_n']}|$")
         self.data_set.loc[count, 'peak'] = peaks
-
     def _get_column_index(self, title_infos, tags):
         tags = check_iter(tags)
         for idx, title_info in enumerate(title_infos):
@@ -185,19 +184,6 @@ class PeakSeries(DataSet):
         peaks.set_axis_labels(ax,0,4, ylabel='\eta',yunit='\%')
         return self.fig,ax
 
-    def save_fig(self, filepath, filename, fig_type=None):
-        if not os.path.exists(filepath):
-            print("Created new folder: "+filepath)
-            os.makedirs(filepath)
-        if fig_type is None:
-            fig_type = [0]
-        elif isinstance(fig_type, int):
-            fig_type = [fig_type]
-        fig_type_list = ['.png', '.pdf', '.eps','.svg']
-        for i in fig_type:
-            targetname = os.path.join(filepath, filename+fig_type_list[i])
-            self.fig.savefig(targetname, bbox_inches='tight', transparent=True, dpi=700)
-    
     def plot_icp(self, datatype, leads, autolabels=True, **kwargs):
         """
         datatype can be 's', 'm', 'sm', 'r' stand for 'source', 'measure', 'source measure' and 'rows', respectively.
@@ -393,4 +379,3 @@ class PeakSeries(DataSet):
         peaks.set_label(2,f"${PeakSeries._label_map['ylabel'][self.type+'_n']}$")
         peaks.set_label(3,f"$|{PeakSeries._label_map['ylabel'][self.type+'_n']}|$")
         self.data_set.loc[count, 'peak'] = peaks
-    

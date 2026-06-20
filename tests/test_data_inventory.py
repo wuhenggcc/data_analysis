@@ -39,9 +39,12 @@ def test_strict_get_and_record_filters(tmp_path):
     assert len(di.get(has_measure="v23xfh").inventory) == 2
     assert len(di.get(has_role=("gate_return", "v76ret")).inventory) == 1
     assert len(di.get(condition={"temperature": "40K"}).inventory) == 1
+    assert len(di.get(condition={"temperature": "40000mK"}).inventory) == 1
 
     with pytest.raises(KeyError):
         di.get(temperautre="40K")
+    with pytest.raises(TypeError, match="incompatible units"):
+        di.get(condition={"temperature": "40A"})
 
 
 def test_stable_file_ids_append_without_shifting(tmp_path):

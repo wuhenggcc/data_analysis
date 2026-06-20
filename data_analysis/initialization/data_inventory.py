@@ -8,6 +8,7 @@ from dataclasses import asdict, dataclass
 
 from data_analysis.general import check_iter
 from data_analysis.general.column_alias import HeaderColumn, parse_header_columns, alias_map
+from data_analysis.quantity import values_match
 
 
 @dataclass(frozen=True)
@@ -1022,6 +1023,8 @@ class DataInventory():
                     return False
                 if str(getattr(condition, key)).lower() != str(value).lower():
                     return False
+            return True
+        if values_match(condition.value, expected, condition.unit):
             return True
         expected_text = str(expected).lower()
         return any(text.lower() == expected_text for text in cls._condition_text(condition))

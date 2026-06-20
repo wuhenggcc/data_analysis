@@ -157,5 +157,5 @@ class PeakPlotter(DataSet):
         self.peaks.set_axis_labels(ax,0,4, ylabel='\mathrm{efficiency}',yunit='\%')
         return self.fig,ax
 
-    def save_fig(self, filename, fig_type=None):
-        return super().save_fig(self._picpath, filename, fig_type)
+    def save_fig(self, filename, fig_type=None, **kwargs):
+        return super().save_fig(self._picpath, filename, fig_type, **kwargs)

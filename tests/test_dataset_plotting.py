@@ -7,6 +7,7 @@ import pandas as pd
 
 from data_analysis.basic.data_set import DataSet
 from data_analysis.basic.raw_data import RawData
+from data_analysis.general import make_colors
 
 
 def _plot_raw(yunit="mV", yvalues=None):
@@ -15,6 +16,14 @@ def _plot_raw(yunit="mV", yvalues=None):
     return RawData(pd.DataFrame({
         "current (A)": [0, 1],
         f"voltage ({yunit})": yvalues,
+    }))
+
+
+def _plot_dataset(count, stored_color="black"):
+    return DataSet(pd.DataFrame({
+        "file_id": [str(index) for index in range(count)],
+        "color": [stored_color] * count,
+        "data": [_plot_raw() for _ in range(count)],
     }))
 
 
@@ -217,6 +226,43 @@ class TestDataSetPlotting(unittest.TestCase):
         self.assertEqual(ds.ds["color"].tolist(), ["black", "grey"])
         self.assertEqual(ds.ds["label"].tolist(), ["stored-a", "stored-b"])
 
+    def test_four_or_fewer_curves_use_matplotlib_color_cycle(self):
+        ds = _plot_dataset(4)
+        expected = plt.rcParams["axes.prop_cycle"].by_key()["color"][:4]
+
+        _, ax = ds.shows("all", "current", "voltage")
+
+        self.assertEqual([line.get_color() for line in ax.lines], expected)
+        self.assertEqual(ds.ds["color"].tolist(), ["black"] * 4)
+
+    def test_five_or_more_curves_use_selection_sized_palette(self):
+        ds = _plot_dataset(7)
+        selected = ["1", "2", "3", "4", "5"]
+        expected = make_colors("rainbow", len(selected))
+
+        _, ax = ds.shows(selected, "current", "voltage")
+
+        self.assertEqual([line.get_color() for line in ax.lines], expected)
+        self.assertEqual(ds.ds["color"].tolist(), ["black"] * 7)
+
+    def test_large_plot_respects_cmap(self):
+        ds = _plot_dataset(5)
+        expected = make_colors("viridis", 5)
+
+        _, ax = ds.shows("all", "current", "voltage", cmap="viridis")
+
+        self.assertEqual([line.get_color() for line in ax.lines], expected)
+
+    def test_shows_array_uses_automatic_large_palette(self):
+        ds = _plot_dataset(5)
+        expected = make_colors("rainbow", 5)
+
+        _, ax = ds.shows_array(
+            "all", ["current"] * 5, ["voltage"] * 5,
+        )
+
+        self.assertEqual([line.get_color() for line in ax.lines], expected)
+
     def test_singular_style_applies_to_every_curve(self):
         ds = DataSet(pd.DataFrame({
             "file_id": ["a", "b"],
@@ -246,6 +292,19 @@ class TestDataSetPlotting(unittest.TestCase):
         self.assertEqual(
             [text.get_text() for text in ax.get_legend().texts],
             ["milli", "base"],
+        )
+
+    def test_add_shows_continues_existing_matplotlib_cycle(self):
+        ds = _plot_dataset(2)
+        fig, ax = plt.subplots()
+        ax.plot([0, 1], [0, 1])
+        cycle = plt.rcParams["axes.prop_cycle"].by_key()["color"]
+
+        ds.add_shows(ax, "all", "current", "voltage")
+
+        self.assertEqual(
+            [line.get_color() for line in ax.lines],
+            cycle[:3],
         )
 
     def test_dataset_add_twin_shows_explicit_label_on_primary_axis(self):

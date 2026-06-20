@@ -125,6 +125,34 @@ def save_pics(fig, filepath, filename, form=None):
 		targetname = filepath+'\\'+filename+form_list[i]
 		fig.savefig(targetname, bbox_inches='tight', transparent=True, dpi=700)
 
+
+def save_figure(fig, filepath, filename, fig_type=None, *, dpi=700, close=True,
+				bbox_inches='tight', transparent=True, **savefig_kwargs):
+	"""Save one figure in the requested formats and optionally release it."""
+	if fig is None:
+		raise RuntimeError("No figure is available to save.")
+	os.makedirs(filepath, exist_ok=True)
+	if fig_type is None:
+		fig_type = [0]
+	elif isinstance(fig_type, int):
+		fig_type = [fig_type]
+	else:
+		fig_type = list(fig_type)
+	extensions = ['.png', '.pdf', '.eps', '.svg']
+	try:
+		for format_index in fig_type:
+			targetname = os.path.join(filepath, filename + extensions[format_index])
+			fig.savefig(
+				targetname,
+				bbox_inches=bbox_inches,
+				transparent=transparent,
+				dpi=dpi,
+				**savefig_kwargs,
+			)
+	finally:
+		if close:
+			plt.close(fig)
+
 def make_cmap(colors, nodes):
 	"""
 	create self defined colormap from a list of colors and nodes.

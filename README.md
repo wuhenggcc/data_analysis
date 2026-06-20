@@ -187,6 +187,9 @@ Labels and colors can be supplied once or per curve. Legends appear
 automatically when labels are available; pass `legend=None` to suppress them.
 Compatible units are normalized to the first curve's display unit without
 modifying stored data, or can be selected explicitly with `xunit` and `yunit`.
+Plots with up to four curves use Matplotlib's default color cycle. Larger plots
+generate a fresh palette for the selected rows using `cmap="rainbow"` by
+default; pass `cmap` to choose another palette.
 
 ```python
 fig, ax = ds.shows(
@@ -225,6 +228,17 @@ fig, ax = ds.show(0, "current", "voltage", label="voltage")
 ax2 = ds.add_twin(ax, 0, "current", "resistance", label="resistance")
 ds.show_legend(ax, loc="best")
 ```
+
+`save_fig()` closes and releases the figure after all requested formats are
+written, which keeps long plotting runs from accumulating Matplotlib figures:
+
+```python
+ds.save_fig(picpath, "curve", dpi=300)
+```
+
+Use `close=False` only when the same figure must remain open for more editing or
+another save. The default DPI remains 700 for compatibility; 300 DPI uses much
+less temporary memory and is sufficient for most raster output.
 
 `add_show()`, `add_shows()`, and `add_twin()` use the same temporary
 `color`/`colors` and `label`/`labels` rules as the corresponding `show` methods;
@@ -487,6 +501,21 @@ ds = DataSet.from_inventory(selected)
 ds.ds[["filename", "current", "gate", "bottom_gate"]]
 ds.meta["units"]["bottom_gate"]
 ```
+
+## Filtering a DataSet
+
+`DataSet.get()` returns a new dataset and accepts physical values with units:
+
+```python
+ds = DataSet.from_inventory(di.get(subtype="IV"))
+
+ds_10k = ds.get(temperature="10K")
+ds_selected = ds.get(temperature="10K", subtype="IVnnT")
+ds_by_name = ds.get(has="IVnnT")
+```
+
+Filtering uses the current dataset values, including manual edits. The subset
+has independent row metadata but reuses the loaded `RawData` objects.
 
 ## Comparing Devices
 

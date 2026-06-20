@@ -8,7 +8,7 @@ from numbers import Real
 
 from data_analysis.general import (
     axes_default, check_iter, combined_legend, linear_fit, read_data,
-    register_twin_axis,
+    register_twin_axis, save_figure,
 )
 from data_analysis.general.column_alias import parse_header_column, parse_header_columns
 from data_analysis.quantity import PhysNum, PhysScalar, PhysVar, PhysUnit, Scale
@@ -739,18 +739,17 @@ class RawData():
         ft = fm.FontProperties(family='Arial',size=kwargs['fontsize'])
         return combined_legend(ax, prop=ft, **kwargs)
 
-    def save_fig(self, filepath, filename, fig_type=None):
-        if not os.path.exists(filepath):
-            print("Created new folder: "+filepath)
-            os.makedirs(filepath)
-        if fig_type is None:
-            fig_type = [0]
-        elif isinstance(fig_type, int):
-            fig_type = [fig_type]
-        fig_type_list = ['.png', '.pdf', '.eps','.svg']
-        for i in fig_type:
-            targetname = filepath+'\\'+filename+fig_type_list[i]
-            self.fig.savefig(targetname, bbox_inches='tight', transparent=True, dpi=700)
+    def save_fig(self, filepath, filename, fig_type=None, *, dpi=700, close=True,
+                 **savefig_kwargs):
+        figure = getattr(self, 'fig', None)
+        try:
+            return save_figure(
+                figure, filepath, filename, fig_type,
+                dpi=dpi, close=close, **savefig_kwargs,
+            )
+        finally:
+            if close:
+                self.fig = None
 
     def set(self, func, col, item, **kwargs):
         match func:

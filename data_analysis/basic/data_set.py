@@ -9,8 +9,8 @@ import matplotlib as mpl
 
 from .raw_data import RawData
 from data_analysis.general import (axes_default, check_iter,
-                                combined_legend, make_colors)
-from data_analysis.quantity import PhysNum, PhysVar, PhysUnit, Scale
+                                combined_legend, make_colors, save_figure)
+from data_analysis.quantity import PhysNum, PhysScalar, PhysVar, PhysUnit, Scale, values_match
 from data_analysis.initialization import DataInventory
 
 class DataSet():
@@ -727,10 +727,15 @@ class DataSet():
             colors, colorbar = self._colorbar_colors(positions, plot_options)
         else:
             colorbar = None
-            colors = RawData._plot_styles(
-                colors, len(positions), 'colors',
-                self.data_set.loc[positions, 'color'].tolist(),
-            )
+            if colors is None:
+                if len(positions) <= 4:
+                    colors = [None] * len(positions)
+                else:
+                    colors = make_colors(plot_options['cmap'], len(positions))
+            else:
+                colors = RawData._plot_styles(
+                    colors, len(positions), 'colors', [None] * len(positions),
+                )
         return list(colors), labels, colorbar
 
     def _plot_labels(self, positions, labels=None):
@@ -923,18 +928,17 @@ class DataSet():
         self.data_set.loc[:,'color'] = ''
         self._set_or_add_column_metadata('color')
 
-    def save_fig(self, filepath, filename, fig_type=None):
-        if not os.path.exists(filepath):
-            print("Created new folder: "+filepath)
-            os.makedirs(filepath)
-        if fig_type is None:
-            fig_type = [0]
-        elif isinstance(fig_type, int):
-            fig_type = [fig_type]
-        fig_type_list = ['.png', '.pdf', '.eps','.svg']
-        for i in fig_type:
-            targetname = os.path.join(filepath, filename+fig_type_list[i])
-            self.fig.savefig(targetname, bbox_inches='tight', transparent=True, dpi=700)
+    def save_fig(self, filepath, filename, fig_type=None, *, dpi=700, close=True,
+                 **savefig_kwargs):
+        figure = getattr(self, 'fig', None)
+        try:
+            return save_figure(
+                figure, filepath, filename, fig_type,
+                dpi=dpi, close=close, **savefig_kwargs,
+            )
+        finally:
+            if close:
+                self.fig = None
 
     def batch_set(self, file_ids, func, col, item=None, **kwargs):
         """
@@ -1271,11 +1275,36 @@ class DataSet():
             self.data_set.loc[position, f'idx_norm_{count}']=tempcol
 
     def get(self, **kwargs):
-        tempds = self.data_set
+        special_filters = {'has'}
+        unknown = set(kwargs) - set(self.data_set.columns) - special_filters
+        if unknown:
+            raise KeyError(f"Unknown DataSet filter key(s): {', '.join(sorted(unknown))}.")
+        if 'has' in kwargs and 'filename' not in self.data_set.columns:
+            raise KeyError("DataSet filter 'has' requires a 'filename' column.")
+
+        mask = pd.Series(True, index=self.data_set.index)
         for key, value in kwargs.items():
-            if key in self.data_set.columns:
-                tempds = tempds.loc[tempds[key]==value]
-        return tempds.index
+            if key == 'has':
+                key_mask = self.data_set['filename'].str.contains(
+                    str(value), regex=False, na=False,
+                )
+                mask &= key_mask.astype(bool)
+                continue
+            column = self.data_set[key]
+            unit = self._meta.get('units', {}).get(key, '')
+            has_physical_values = column.map(
+                lambda item: isinstance(item, (PhysNum, PhysScalar))
+            ).any()
+            if unit or has_physical_values:
+                key_mask = column.map(lambda item: values_match(item, value, unit))
+            elif value is None:
+                key_mask = column.isna()
+            else:
+                key_mask = column.eq(value).fillna(False)
+            mask &= key_mask.astype(bool)
+
+        subset = self.data_set.loc[mask].copy(deep=True).reset_index(drop=True)
+        return DataSet(subset, copy_module.deepcopy(self._meta))
     
     def aligned_rescale(self, file_ids, cols):
         positions = self._positions_from_file_ids(file_ids)
