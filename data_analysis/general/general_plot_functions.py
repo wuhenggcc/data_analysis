@@ -8,7 +8,14 @@ import matplotlib.cm as cmx
 from matplotlib.colors import ListedColormap, LinearSegmentedColormap
 from matplotlib.ticker import AutoMinorLocator
 
+from .publication_style import (
+	NATURE_DPI, NATURE_FONT_FAMILY, NATURE_INSET_TEXT_SIZE,
+	NATURE_SPINE_WIDTH, NATURE_TICK_LABEL_SIZE, apply_nature_defaults,
+	publication_subplots,
+)
+
 mpl.rcParams['pdf.fonttype'] = 42
+apply_nature_defaults()
 
 
 def register_twin_axis(primary_ax, twin_ax):
@@ -54,19 +61,19 @@ def combined_legend(ax, *, deduplicate=True, **kwargs):
 
 def axes_default(ax, spine_width=None, tick_fs=None, twinx=False, inset=False, minorlocator=2):
 	if spine_width is None:
-		spine_width = 1
+		spine_width = NATURE_SPINE_WIDTH
 	if tick_fs is None:
-		tick_fs = 14
-	major_ticker_length = 4
+		tick_fs = NATURE_TICK_LABEL_SIZE
+	major_ticker_length = 3
 	major_ticker_width = 0.5
-	minor_ticker_length = 2.5
+	minor_ticker_length = 1.5
 	minor_ticker_width = 0.5
 	if inset:
-		tick_fs = 12
-		spine_width = 1
-		major_ticker_length = 3
+		tick_fs = NATURE_INSET_TEXT_SIZE
+		spine_width = NATURE_SPINE_WIDTH
+		major_ticker_length = 2.5
 		major_ticker_width = 0.5
-		minor_ticker_length = 2
+		minor_ticker_length = 1.25
 		minor_ticker_width = 0.5
 	ax.spines['bottom'].set_linewidth(spine_width)
 	ax.spines['top'].set_linewidth(spine_width)
@@ -74,7 +81,7 @@ def axes_default(ax, spine_width=None, tick_fs=None, twinx=False, inset=False, m
 	ax.spines['right'].set_linewidth(spine_width)
 	labels=ax.get_xticklabels()+ax.get_yticklabels()
 	for label in labels:
-		label.set_fontname('Arial')
+		label.set_fontfamily(NATURE_FONT_FAMILY)
 		label.set_fontsize(tick_fs)
 	ax.xaxis.set_ticks_position('both')
 	ax.xaxis.set_minor_locator(AutoMinorLocator(minorlocator))
@@ -123,10 +130,10 @@ def save_pics(fig, filepath, filename, form=None):
 	form_list = ['.png', '.pdf', '.eps','.svg']
 	for i in form:
 		targetname = filepath+'\\'+filename+form_list[i]
-		fig.savefig(targetname, bbox_inches='tight', transparent=True, dpi=700)
+		fig.savefig(targetname, bbox_inches='tight', transparent=True, dpi=NATURE_DPI)
 
 
-def save_figure(fig, filepath, filename, fig_type=None, *, dpi=700, close=True,
+def save_figure(fig, filepath, filename, fig_type=None, *, dpi=NATURE_DPI, close=True,
 				bbox_inches='tight', transparent=True, **savefig_kwargs):
 	"""Save one figure in the requested formats and optionally release it."""
 	if fig is None:
@@ -178,8 +185,7 @@ def check_fig_ax(**kwargs):
 	ax = kwargs.get('ax')
 	if fig is None:
 		if ax is None:
-			fig, ax = plt.subplots()
-			fig.set_size_inches(5,5)
+			fig, ax = publication_subplots()
 		else:
 			raise KeyError(r"ax should be provided!")
 	else:

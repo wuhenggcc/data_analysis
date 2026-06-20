@@ -9,7 +9,10 @@ import matplotlib as mpl
 
 from .raw_data import RawData
 from data_analysis.general import (axes_default, check_iter,
-                                combined_legend, make_colors, save_figure)
+                                combined_legend, make_colors, save_figure,
+                                NATURE_AXIS_LABEL_SIZE, NATURE_DPI,
+                                NATURE_FONT_FAMILY, NATURE_LEGEND_SIZE,
+                                publication_subplots)
 from data_analysis.quantity import PhysNum, PhysScalar, PhysVar, PhysUnit, Scale, values_match
 from data_analysis.initialization import DataInventory
 
@@ -643,7 +646,7 @@ class DataSet():
         if ax is None:
             if fig is not None:
                 raise ValueError("ax is required when fig is provided.")
-            fig, ax = plt.subplots(figsize=(5, 5))
+            fig, ax = publication_subplots()
         elif fig is None:
             fig = ax.figure
         elif ax.figure is not fig:
@@ -764,7 +767,11 @@ class DataSet():
         legend = plot_options['legend']
         if legend == 'colorbar':
             cbar = self.fig.colorbar(colorbar, ax=ax, cax=plot_options['cbar_ax'])
-            cbar.set_label(self._colorbar_label(plot_options), fontsize=15)
+            cbar.set_label(
+                self._colorbar_label(plot_options),
+                fontsize=NATURE_AXIS_LABEL_SIZE,
+                fontfamily=NATURE_FONT_FAMILY,
+            )
             return
         if legend in ('auto', 'normal') and any(label != '' for label in labels):
             self.show_legend(ax)
@@ -928,7 +935,7 @@ class DataSet():
         self.data_set.loc[:,'color'] = ''
         self._set_or_add_column_metadata('color')
 
-    def save_fig(self, filepath, filename, fig_type=None, *, dpi=700, close=True,
+    def save_fig(self, filepath, filename, fig_type=None, *, dpi=NATURE_DPI, close=True,
                  **savefig_kwargs):
         figure = getattr(self, 'fig', None)
         try:
@@ -1119,10 +1126,10 @@ class DataSet():
         else:
             kwargs['frameon'] = frameon
         if fontsize is None:
-            kwargs['fontsize'] = 11
+            kwargs['fontsize'] = NATURE_LEGEND_SIZE
         else:
             kwargs['fontsize'] = fontsize
-        ft = fm.FontProperties(family='Arial',size=kwargs['fontsize'])
+        ft = fm.FontProperties(family=NATURE_FONT_FAMILY, size=kwargs['fontsize'])
         return combined_legend(ax, prop=ft, **kwargs)
 
     def auto_scale_info(self, datacol, new_scale=None, digits=None):

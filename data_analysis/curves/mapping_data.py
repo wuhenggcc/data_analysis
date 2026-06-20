@@ -4,7 +4,10 @@ import os
 import matplotlib.pyplot as plt
 from matplotlib import cm
 
-from data_analysis.general import axes_default, check_iter, make_cmap
+from data_analysis.general import (
+    NATURE_AXIS_LABEL_SIZE, NATURE_FONT_FAMILY, axes_default, check_iter,
+    make_cmap, publication_subplots,
+)
 from data_analysis.basic import RawData, DataSet, AbDataSeries
 from data_analysis.curves.registry import register_series
 from .peak_finder import PeakFinder
@@ -144,19 +147,23 @@ class MappingData(AbDataSeries):
         coldv = self._search_measure(0)[2]
         new_z = np.asarray([self.data_set.loc[idx, self.data_key].data.iloc[:,coldv] for idx in self.data_set.index])
         print(new_x.size, new_y.size, new_z.size)
-        self.fig, ax = plt.subplots()
+        self.fig, ax = publication_subplots()
         lc = ax.pcolormesh(new_x, new_y, new_z.T, cmap=self._clmap, **kwargs)
         lc.set_clim(self._cmin, self._cmax)
         axcb = self.fig.colorbar(lc, ax=ax)
         cbunit = self.data_set.loc[0, self.data_key].columns.loc[coldv, 'unit'].latex
-        axcb.set_label(r'$\mathrm{d}V/\mathrm{d}I\ \mathrm{(%s)}$' % cbunit, fontsize = 13)
+        axcb.set_label(
+            r'$\mathrm{d}V/\mathrm{d}I\ \mathrm{(%s)}$' % cbunit,
+            fontsize=NATURE_AXIS_LABEL_SIZE,
+            fontfamily=NATURE_FONT_FAMILY,
+        )
         xphys = PhysUnit.from_str(self._meta['units'][self.base])
         xvar = xphys.abvar
         yvar = self.data_set.loc[0, self.data_key].columns.loc[colc, 'unit'].abvar
         xunit = xphys.latex
         yunit = self.data_set.loc[0, self.data_key].columns.loc[colc, 'unit'].latex
-        ax.set_xlabel(r"$%s\ \mathrm{(%s)}$" % (xvar, xunit), fontsize=15)
-        ax.set_ylabel(r"$%s\ \mathrm{(%s)}$" % (yvar, yunit), fontsize=15)
+        ax.set_xlabel(r"$%s\ \mathrm{(%s)}$" % (xvar, xunit), fontsize=NATURE_AXIS_LABEL_SIZE)
+        ax.set_ylabel(r"$%s\ \mathrm{(%s)}$" % (yvar, yunit), fontsize=NATURE_AXIS_LABEL_SIZE)
         axes_default(ax)
         if picname is None:
             return self.fig, ax, axcb
@@ -171,7 +178,7 @@ class MappingData(AbDataSeries):
         #cmap = kwargs.get('cmap')
         new_x = [x.rvalue for x in self.data_set.loc[:,self.base]]
         new_x = self._create_corners(new_x)
-        self.fig, ax = plt.subplots()
+        self.fig, ax = publication_subplots()
         for idx in self.data_set.index:
             colc = self.data_set.loc[idx, 'idx_source']
             coldv = self._get_coldv(idx)
@@ -188,14 +195,18 @@ class MappingData(AbDataSeries):
             lc.set_clim(self._cmin, self._cmax)
         axcb = self.fig.colorbar(lc, ax=ax)
         cbunit = self.data_set.loc[0, self.data_key].columns.loc[coldv, 'unit'].latex
-        axcb.set_label(r'$\mathrm{d}V/\mathrm{d}I\ \mathrm{(%s)}$' % cbunit, fontsize = 13)
+        axcb.set_label(
+            r'$\mathrm{d}V/\mathrm{d}I\ \mathrm{(%s)}$' % cbunit,
+            fontsize=NATURE_AXIS_LABEL_SIZE,
+            fontfamily=NATURE_FONT_FAMILY,
+        )
         xphys = PhysUnit.from_str(self._meta['units'][self.base])
         xvar = xphys.abvar
         yvar = self.data_set.loc[0, self.data_key].columns.loc[colc, 'unit'].abvar
         xunit = xphys.latex
         yunit = self.data_set.loc[0, self.data_key].columns.loc[colc, 'unit'].latex
-        ax.set_xlabel(r"$%s\ \mathrm{(%s)}$" % (xvar, xunit), fontsize=15)
-        ax.set_ylabel(r"$%s\ \mathrm{(%s)}$" % (yvar, yunit), fontsize=15)
+        ax.set_xlabel(r"$%s\ \mathrm{(%s)}$" % (xvar, xunit), fontsize=NATURE_AXIS_LABEL_SIZE)
+        ax.set_ylabel(r"$%s\ \mathrm{(%s)}$" % (yvar, yunit), fontsize=NATURE_AXIS_LABEL_SIZE)
         axes_default(ax)
         if picname is None:
             return self.fig, ax, axcb

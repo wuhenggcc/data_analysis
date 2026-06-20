@@ -1,4 +1,5 @@
 from data_analysis.basic import DataSet
+from data_analysis.general import NATURE_DOUBLE_COLUMN_FIGSIZE
 
 class LPRH(DataSet):
     """
@@ -85,7 +86,7 @@ class LPRH(DataSet):
         #print(indices)
         self.set_colors(nums=indices.shape[0])
         fig,ax=self.shows(indices,self._colf,self._colx)
-        fig.set_size_inches(10,5)
+        fig.set_size_inches(*NATURE_DOUBLE_COLUMN_FIGSIZE)
         ax.legend(frameon=False)
         self.save_fig(self._picpath, picname)
         return fig, ax

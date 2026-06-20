@@ -229,16 +229,35 @@ ax2 = ds.add_twin(ax, 0, "current", "resistance", label="resistance")
 ds.show_legend(ax, loc="best")
 ```
 
-`save_fig()` closes and releases the figure after all requested formats are
-written, which keeps long plotting runs from accumulating Matplotlib figures:
+Package-created figures use Nature's 89 mm single-column width with a square
+canvas. Axis text is 7 pt, tick and legend text is 6 pt, and lines and spines
+default to 0.75 pt. These values follow Nature's production-artwork guidance
+for 5--7 pt text and 0.25--1 pt strokes:
+[Nature final-submission guidance](https://www.nature.com/nature/for-authors/final-submission).
+
+`save_fig()` defaults to 300 dpi and closes and releases the figure after all
+requested formats are written, which keeps long plotting runs from accumulating
+Matplotlib figures:
 
 ```python
-ds.save_fig(picpath, "curve", dpi=300)
+ds.save_fig(picpath, "curve")
 ```
 
 Use `close=False` only when the same figure must remain open for more editing or
-another save. The default DPI remains 700 for compatibility; 300 DPI uses much
-less temporary memory and is sufficient for most raster output.
+another save. Pass `dpi=...` to override the raster resolution. For line plots,
+PDF is preferable for publication because text and strokes remain vector-based:
+
+```python
+ds.save_fig(picpath, "curve", fig_type=1)  # PDF
+```
+
+To override the publication canvas, supply an existing figure and axes or resize
+the returned figure before saving:
+
+```python
+fig, ax = plt.subplots(figsize=(6, 4))
+ds.add_shows(ax, "all", "current", "voltage")
+```
 
 `add_show()`, `add_shows()`, and `add_twin()` use the same temporary
 `color`/`colors` and `label`/`labels` rules as the corresponding `show` methods;

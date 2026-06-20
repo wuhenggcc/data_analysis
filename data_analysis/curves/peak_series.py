@@ -4,7 +4,7 @@ import matplotlib.pyplot as plt
 import os
 
 from data_analysis.basic import RawData, DataSet
-from data_analysis.general import (axes_default, check_iter)
+from data_analysis.general import (NATURE_LEGEND_SIZE, axes_default, check_iter)
 from data_analysis.quantity import PhysNum
 
 class PeakSeries(DataSet):
@@ -169,7 +169,7 @@ class PeakSeries(DataSet):
             ignore = None
         peaks = self.data_set.loc[row, 'peak']
         self.fig,ax=peaks.show([0,0],[1,3],ls='',marker='.',colors=['orange','green'], ignore=ignore, **kwargs)
-        ax.legend(fontsize=11)
+        ax.legend(fontsize=NATURE_LEGEND_SIZE)
         peaks.set_axis_labels(ax,0,1, ylabel=f"{PeakSeries._label_map['ylabel'][self.type]}")
         return self.fig, ax
 

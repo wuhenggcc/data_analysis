@@ -7,8 +7,9 @@ from dataclasses import dataclass
 from numbers import Real
 
 from data_analysis.general import (
-    axes_default, check_iter, combined_legend, linear_fit, read_data,
-    register_twin_axis, save_figure,
+    NATURE_AXIS_LABEL_SIZE, NATURE_DPI, NATURE_FONT_FAMILY,
+    NATURE_LEGEND_SIZE, axes_default, check_iter, combined_legend, linear_fit,
+    publication_subplots, read_data, register_twin_axis, save_figure,
 )
 from data_analysis.general.column_alias import parse_header_column, parse_header_columns
 from data_analysis.quantity import PhysNum, PhysScalar, PhysVar, PhysUnit, Scale
@@ -458,7 +459,7 @@ class RawData():
         if ax is None:
             if fig is not None:
                 raise ValueError("ax is required when fig is provided.")
-            fig, ax = plt.subplots(figsize=(5, 5))
+            fig, ax = publication_subplots()
         elif fig is None:
             fig = ax.figure
         elif ax.figure is not fig:
@@ -722,8 +723,8 @@ class RawData():
             tempylabel = ylabel
         xxlabel = "$%s\\ \\mathrm{(%s)}$" % (tempxlabel, tempxunit)
         yylabel = "$%s\\ \\mathrm{(%s)}$" % (tempylabel, tempyunit)
-        ax.set_xlabel(xxlabel, fontsize=15)
-        ax.set_ylabel(yylabel, fontsize=15)
+        ax.set_xlabel(xxlabel, fontsize=NATURE_AXIS_LABEL_SIZE, fontfamily=NATURE_FONT_FAMILY)
+        ax.set_ylabel(yylabel, fontsize=NATURE_AXIS_LABEL_SIZE, fontfamily=NATURE_FONT_FAMILY)
     
     def show_legends(self, ax, **kwargs):
         frameon = kwargs.get('frameon')
@@ -733,13 +734,13 @@ class RawData():
         else:
             kwargs['frameon'] = frameon
         if fontsize is None:
-            kwargs['fontsize'] = 12
+            kwargs['fontsize'] = NATURE_LEGEND_SIZE
         else:
             kwargs['fontsize'] = fontsize
-        ft = fm.FontProperties(family='Arial',size=kwargs['fontsize'])
+        ft = fm.FontProperties(family=NATURE_FONT_FAMILY, size=kwargs['fontsize'])
         return combined_legend(ax, prop=ft, **kwargs)
 
-    def save_fig(self, filepath, filename, fig_type=None, *, dpi=700, close=True,
+    def save_fig(self, filepath, filename, fig_type=None, *, dpi=NATURE_DPI, close=True,
                  **savefig_kwargs):
         figure = getattr(self, 'fig', None)
         try:

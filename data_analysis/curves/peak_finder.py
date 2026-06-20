@@ -6,7 +6,7 @@ from scipy import signal
 import matplotlib.pyplot as plt
 from matplotlib import cm
 
-from data_analysis.general import (axes_default, check_iter, linear_fit)
+from data_analysis.general import (axes_default, check_iter, linear_fit, publication_subplots)
 from data_analysis.basic import RawData
 from data_analysis.quantity import PhysNum, PhysVar, PhysUnit, Scale
 
@@ -118,7 +118,7 @@ class PeakFinder():
             indices = check_iter(rows)
         if single:
             for idx in indices:
-                fig,ax = plt.subplots()
+                fig,ax = publication_subplots()
                 tempdata = self.mpdata.ds.loc[idx,self.mpdata.data_key]
                 xx = tempdata.data.iloc[:,self.mpdata.ds.loc[idx, 'idx_source']]
                 match mode:
@@ -195,7 +195,7 @@ class PeakFinder():
             peaks['dR'].append('None')
 
         if TEST_SINGLE:
-            fig , ax1 = plt.subplots()
+            fig , ax1 = publication_subplots()
             ax1.axhline(y=0, color='grey', ls='--')
             #plt.plot(datas['V'][:1-num], b, color='b', marker='x', label='slope',alpha=0.5)
             if showax2:

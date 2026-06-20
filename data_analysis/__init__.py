@@ -12,5 +12,8 @@ from .initialization import (
     DataInventory, PeakInventory
 )
 from .general import (
-    make_colors, axes_default
+    NATURE_AXIS_LABEL_SIZE, NATURE_DOUBLE_COLUMN_FIGSIZE, NATURE_DPI,
+    NATURE_LEGEND_SIZE, NATURE_LINE_WIDTH, NATURE_PANEL_LABEL_SIZE,
+    NATURE_SINGLE_COLUMN_FIGSIZE, NATURE_TICK_LABEL_SIZE, axes_default,
+    make_colors,
 )
