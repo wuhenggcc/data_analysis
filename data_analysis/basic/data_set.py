@@ -452,14 +452,7 @@ class DataSet():
             return False
 
     def del_row(self, file_ids, inverse=False):
-        positions = self._positions_from_file_ids(file_ids)
-        if inverse:
-            drop_positions = [position for position in self.ds.index if position not in positions]
-        else:
-            drop_positions = positions
-        temp_data_set = self.data_set.drop(drop_positions)
-        temp_data_set = temp_data_set.reset_index(drop=True)
-        return DataSet(temp_data_set, self._meta)
+        return self.select(file_ids) if inverse else self.drop(file_ids)
 
     def del_column(self, cols, inverse=False, replace=False):
         tempcols = check_iter(cols)
@@ -1310,8 +1303,15 @@ class DataSet():
                 key_mask = column.eq(value).fillna(False)
             mask &= key_mask.astype(bool)
 
-        subset = self.data_set.loc[mask].copy(deep=True).reset_index(drop=True)
+        return self._subset(self.data_set.index[mask])
+
+    def _subset(self, positions):
+        subset = self.data_set.loc[list(positions)].copy(deep=True).reset_index(drop=True)
         return DataSet(subset, copy_module.deepcopy(self._meta))
+
+    def select(self, file_ids):
+        """Return rows for file IDs in caller-specified order."""
+        return self._subset(self._positions_from_file_ids(file_ids))
     
     def aligned_rescale(self, file_ids, cols):
         positions = self._positions_from_file_ids(file_ids)
@@ -1330,8 +1330,9 @@ class DataSet():
             self.batch_set(position, 'rescale', col, new_scale)
     
     def drop(self, file_ids):
-        positions = self._positions_from_file_ids(file_ids)
-        return DataSet(self.ds.drop(positions), self._meta)
+        dropped = set(self._positions_from_file_ids(file_ids))
+        positions = [position for position in self.data_set.index if position not in dropped]
+        return self._subset(positions)
 
     def create_tag(self, file_ids, tags):
         positions = self._positions_from_file_ids(file_ids)

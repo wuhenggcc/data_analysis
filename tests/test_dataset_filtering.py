@@ -106,3 +106,34 @@ def test_get_works_for_filepath_dataset_without_inventory(tmp_path):
     selected = ds.get(filename="sample")
 
     assert selected.ds["filename"].tolist() == ["sample"]
+
+
+def test_select_preserves_requested_order_and_shares_rawdata():
+    ds = _dataset()
+
+    selected = ds.select(["002", "001"])
+
+    assert selected.ds.index.tolist() == [0, 1]
+    assert selected.ds["file_id"].tolist() == ["002", "001"]
+    assert selected.ds.loc[0, "data"] is ds.ds.loc[1, "data"]
+    selected.meta["units"]["temperature"] = "mK"
+    assert ds.meta["units"]["temperature"] == "K"
+
+
+def test_drop_preserves_dataset_order_and_supports_all():
+    ds = _dataset()
+
+    assert ds.drop("001").ds["file_id"].tolist() == ["002"]
+    assert ds.drop("all").ds.empty
+    assert ds.select("all").ds["file_id"].tolist() == ["001", "002"]
+
+
+def test_select_and_drop_reject_missing_ids_and_del_row_delegates():
+    ds = _dataset()
+
+    with pytest.raises(KeyError, match="003"):
+        ds.select("003")
+    with pytest.raises(KeyError, match="003"):
+        ds.drop("003")
+    assert ds.del_row("001").ds["file_id"].tolist() == ["002"]
+    assert ds.del_row("002", inverse=True).ds["file_id"].tolist() == ["002"]

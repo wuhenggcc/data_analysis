@@ -3,6 +3,7 @@ import os
 import hashlib
 import re
 import json
+import warnings
 from datetime import datetime, timezone
 from dataclasses import asdict, dataclass
 
@@ -95,6 +96,7 @@ class DataInventory():
         self.inventory = inventory.astype(object)
         self._inventory_file_path = inventory_path
         self._pending_changelog = []
+        self.history_replay_errors = []
     
 
     @classmethod
@@ -360,19 +362,23 @@ class DataInventory():
         changed_positions = self.inventory.index[
             self.inventory['needs_analysis'].isin([True, 'True', 'true', '1', 1])
         ]
-        self._analyze_positions(changed_positions)
+        self._analyze_positions(changed_positions, load_history=True)
 
-    def analyze_filename(self, file_ids=None):
+    def analyze_filename(self, file_ids=None, load_history=True):
         if file_ids is None:
             positions = self.inventory.index
         else:
             positions = self._positions_from_file_ids(file_ids)
-        self._analyze_positions(positions)
+        self._analyze_positions(positions, load_history=load_history)
 
-    def _analyze_positions(self, positions):
+    def _analyze_positions(self, positions, load_history=False):
+        positions = list(positions)
+        self.history_replay_errors = []
         for position in positions:
             self._analyze_file(position)
             self.inventory.loc[position, 'needs_analysis'] = 'False'
+        if load_history:
+            self._replay_history(positions)
 
     def _analyze_file(self, idx):
         infos = self.inventory.loc[idx, 'filename'].split('_')
@@ -601,13 +607,160 @@ class DataInventory():
         return [self._position_from_file_id(file_id) for file_id in check_iter(file_ids)]
 
     def _changelog_path(self):
+        path = self._history_path()
+        folder = os.path.dirname(path)
+        if not os.path.exists(folder):
+            os.makedirs(folder)
+        return path
+
+    def _history_path(self):
         if self._inventory_file_path is None:
             folder = os.path.join(os.getcwd(), 'data_inventory')
         else:
             folder = os.path.dirname(self._inventory_file_path)
-        if not os.path.exists(folder):
-            os.makedirs(folder)
         return os.path.join(folder, 'data_inventory_changelog.jsonl')
+
+    @staticmethod
+    def _normalized_history_relpath(relpath):
+        if relpath in ('', None) or pd.isna(relpath):
+            return ''
+        return os.path.normcase(os.path.abspath(os.path.normpath(str(relpath))))
+
+    def _history_error(self, message, event=None, line=None):
+        error = {'error': message, 'event': event}
+        if line is not None:
+            error['line'] = line
+        self.history_replay_errors.append(error)
+        warnings.warn(message, RuntimeWarning, stacklevel=3)
+
+    def _read_history_events(self):
+        events = []
+        path = self._history_path()
+        if os.path.exists(path):
+            with open(path, encoding='utf-8', errors='replace') as rf:
+                for line_number, line in enumerate(rf, start=1):
+                    if not line.strip():
+                        continue
+                    try:
+                        event = json.loads(line)
+                    except json.JSONDecodeError as exc:
+                        self._history_error(
+                            f"Can't parse inventory history line {line_number}: {exc}.",
+                            line=line_number,
+                        )
+                        continue
+                    if not isinstance(event, dict):
+                        self._history_error(
+                            f"Inventory history line {line_number} is not an event object.",
+                            event=event,
+                            line=line_number,
+                        )
+                        continue
+                    events.append(event)
+        events.extend(dict(event) for event in self._pending_changelog)
+        return events
+
+    def _replay_history(self, positions):
+        selected_positions = set(positions)
+        positions_by_relpath = {}
+        positions_by_file_id = {}
+        for position in selected_positions:
+            relpath = self._normalized_history_relpath(self.inventory.loc[position, 'relpath'])
+            if relpath:
+                positions_by_relpath[relpath] = position
+            positions_by_file_id[str(self.inventory.loc[position, 'file_id'])] = position
+
+        for event in self._read_history_events():
+            event_relpath = self._normalized_history_relpath(event.get('relpath', ''))
+            position = positions_by_relpath.get(event_relpath)
+            if position is None:
+                position = positions_by_file_id.get(str(event.get('file_id', '')))
+            if position is None:
+                continue
+            try:
+                self._apply_history_event(position, event)
+            except (KeyError, TypeError, ValueError) as exc:
+                file_id = self.inventory.loc[position, 'file_id']
+                self._history_error(
+                    f"Can't replay inventory history for file_id {file_id}: {exc}",
+                    event=event,
+                )
+
+    def _apply_history_event(self, position, event):
+        operation = event.get('operation')
+        path = str(event.get('path', ''))
+        new_value = event.get('new_value')
+        file_id = self.inventory.loc[position, 'file_id']
+        record = self.record(file_id)
+
+        if operation == 'rename_alias':
+            parts = path.split('.')
+            if len(parts) != 2 or not isinstance(new_value, dict):
+                raise ValueError(f"Invalid rename_alias event path {path!r}.")
+            old_alias = parts[1]
+            new_alias = str(new_value.get('alias', ''))
+            if not new_alias:
+                raise ValueError("rename_alias event has no new alias.")
+            columns = dict(record.columns)
+            if old_alias in columns:
+                columns.pop(old_alias)
+            elif new_alias not in columns:
+                raise KeyError(f"Neither alias {old_alias!r} nor {new_alias!r} exists.")
+            columns[new_alias] = dict(new_value)
+            roles = self._replace_alias_in_roles(record.roles, old_alias, new_alias)
+            record = self._updated_record(record, columns=columns, roles=roles)
+        elif operation == 'set_condition':
+            parts = path.split('.')
+            if len(parts) != 2 or not isinstance(new_value, dict):
+                raise ValueError(f"Invalid set_condition event path {path!r}.")
+            conditions = dict(record.conditions)
+            conditions[parts[1]] = QuantityInfo(**new_value)
+            record = self._updated_record(record, conditions=conditions)
+        elif operation == 'set_role':
+            parts = path.split('.')
+            if len(parts) != 2 or not isinstance(new_value, list):
+                raise ValueError(f"Invalid set_role event path {path!r}.")
+            roles = dict(record.roles)
+            roles[parts[1]] = list(dict.fromkeys(new_value))
+            record = self._updated_record(record, roles=roles)
+        elif operation == 'set_column_field':
+            parts = path.split('.')
+            if len(parts) != 3:
+                raise ValueError(f"Invalid set_column_field event path {path!r}.")
+            alias, field = parts[1], parts[2]
+            if alias not in record.columns:
+                raise KeyError(f"Alias {alias!r} does not exist.")
+            columns = dict(record.columns)
+            column = dict(columns[alias])
+            column[field] = new_value
+            columns[alias] = column
+            record = self._updated_record(record, columns=columns)
+        elif operation == 'set_record_field':
+            field = {'record.sample': 'sample'}.get(path, path)
+            value = str(new_value)
+            if field == 'sample':
+                record = self._updated_record(record, sample=value)
+            elif field == 'order':
+                record = self._updated_record(record, order=value)
+                self.inventory.loc[position, 'order'] = value
+            elif field == 'type':
+                record = self._updated_record(record, curve_type=value)
+                self.inventory.loc[position, 'type'] = value
+            elif field == 'subtype':
+                record = self._updated_record(record, subtype=value)
+                self.inventory.loc[position, 'subtype'] = value
+            else:
+                raise ValueError(f"Unsupported record field {path!r}.")
+        elif operation == 'set_record_tag':
+            if not isinstance(new_value, list):
+                raise ValueError("set_record_tag event value should be a list.")
+            tags = list(dict.fromkeys(new_value))
+            record = self._updated_record(record, tags=tags)
+            self.inventory.loc[position, 'tag'] = tags[-1] if tags else ''
+        else:
+            raise ValueError(f"Unsupported history operation {operation!r}.")
+
+        self._write_record(file_id, record)
 
     def _log_record_edit(self, operation, file_id, path, old_value, new_value, reason):
         position = self._position_from_file_id(file_id)

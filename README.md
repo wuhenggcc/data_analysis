@@ -39,6 +39,15 @@ di.analyze_filename()
 di.save_inventory()
 ```
 
+Filename analysis restores saved and pending manual corrections from the
+changelog by default. Use a clean analysis only when you deliberately want to
+inspect the uncorrected filename and header result:
+
+```python
+di.analyze_filename()                    # analyze, then replay corrections
+di.analyze_filename(load_history=False) # analyze without correction history
+```
+
 Later:
 
 ```python
@@ -535,6 +544,15 @@ ds_by_name = ds.get(has="IVnnT")
 
 Filtering uses the current dataset values, including manual edits. The subset
 has independent row metadata but reuses the loaded `RawData` objects.
+
+Select stable file IDs in a specific order, or remove files while preserving
+the current dataset order:
+
+```python
+comparison = ds.select(["005", "002", "009"])
+without_bad_file = ds.drop("004")
+empty = ds.drop("all")
+```
 
 ## Comparing Devices
 
