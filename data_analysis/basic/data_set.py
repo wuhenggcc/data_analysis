@@ -2,7 +2,9 @@ import pandas as pd
 import numpy as np
 import os
 import re
+import inspect
 import copy as copy_module
+from numbers import Real
 import matplotlib.font_manager as fm
 import matplotlib.pyplot as plt
 import matplotlib as mpl
@@ -15,6 +17,34 @@ from data_analysis.general import (axes_default, check_iter,
                                 publication_subplots)
 from data_analysis.quantity import PhysNum, PhysScalar, PhysVar, PhysUnit, Scale, values_match
 from data_analysis.initialization import DataInventory
+
+
+class _DataSetRowContext:
+    __slots__ = ('_dataset', '_position')
+
+    def __init__(self, dataset, position):
+        self._dataset = dataset
+        self._position = position
+
+    @property
+    def position(self):
+        return self._position
+
+    @property
+    def file_id(self):
+        if 'file_id' not in self._dataset.data_set.columns:
+            return None
+        value = self._dataset.data_set.loc[self._position, 'file_id']
+        return None if pd.isna(value) else value
+
+    def __getitem__(self, key):
+        if key not in self._dataset.data_set.columns:
+            raise KeyError(f"Can't find DataSet column: {key}.")
+        return self._dataset.data_set.loc[self._position, key]
+
+    def scalar(self, key, unit=None):
+        return self._dataset._physical_scalar_at(self._position, key, unit)
+
 
 class DataSet():
     def __init__(self, data_set, metadata=None) -> None:
@@ -560,7 +590,7 @@ class DataSet():
                 keys.append(col)
         self.data_set = self.data_set.sort_values(by = keys, ignore_index=True, **kwargs)
 
-    def show(self, file_id, xcol, ycol, plottype='xy', **kwargs):
+    def show(self, file_id, xcol, ycol, plottype='xy', data_key=None, **kwargs):
         """
         plottype options:
             'iv': add zero lines at both x and y axis
@@ -570,29 +600,31 @@ class DataSet():
             ol_threshold: (default: 1e35)
         """
         position = self._position_from_file_id(file_id)
-        self.fig, ax = self.data_set.loc[position, self.data_key].show(xcol, ycol, plottype, **kwargs)
+        raw_data = self._raw_data_at(position, data_key)
+        self.fig, ax = raw_data.show(xcol, ycol, plottype, **kwargs)
         return self.fig, ax
 
-    def add_show(self, ax, file_id, xcol, ycol, **kwargs):
+    def add_show(self, ax, file_id, xcol, ycol, data_key=None, **kwargs):
         """
         supported keyword arguments:
         mask_ol: (default: False)
         ol_threshold: (default: 1e35)
         """
         position = self._position_from_file_id(file_id)
-        return self.data_set.loc[position, self.data_key].add_show(ax, xcol, ycol, **kwargs)
+        return self._raw_data_at(position, data_key).add_show(ax, xcol, ycol, **kwargs)
     
-    def add_twin(self, ax, file_id, xcol, ycol, **kwargs):
+    def add_twin(self, ax, file_id, xcol, ycol, data_key=None, **kwargs):
         """
         supported keyword arguments:
         mask_ol: (default: False)
         ol_threshold: (default: 1e35)
         """
         position = self._position_from_file_id(file_id)
-        ax2 = self.data_set.loc[position, self.data_key].add_twin(ax, xcol, ycol, **kwargs)
+        ax2 = self._raw_data_at(position, data_key).add_twin(ax, xcol, ycol, **kwargs)
         return ax2
 
-    def shows(self, file_ids, xcol, ycol, plottype=None, markers = None, **kwargs):
+    def shows(self, file_ids, xcol, ycol, plottype=None, markers=None,
+              data_key=None, **kwargs):
         """
         supported keyword arguments:
         mask_ol: (default: False)
@@ -601,10 +633,10 @@ class DataSet():
         positions = self._positions_from_file_ids(file_ids)
         return self._plot_many(
             positions, [xcol] * len(positions), [ycol] * len(positions),
-            plottype=plottype, markers=markers, **kwargs,
+            plottype=plottype, markers=markers, data_key=data_key, **kwargs,
         )
     
-    def add_shows(self, ax, file_ids, xcol, ycol, **kwargs):
+    def add_shows(self, ax, file_ids, xcol, ycol, data_key=None, **kwargs):
         """
         supported keyword arguments:
         mask_ol: (default: False)
@@ -613,18 +645,22 @@ class DataSet():
         positions = self._positions_from_file_ids(file_ids)
         _, ax = self._plot_many(
             positions, [xcol] * len(positions), [ycol] * len(positions),
-            ax=ax, **kwargs,
+            ax=ax, data_key=data_key, **kwargs,
         )
         return ax
     
-    def shows_array(self, file_ids, xcols, ycols, plottype=None, **kwargs):
+    def shows_array(self, file_ids, xcols, ycols, plottype=None,
+                    data_key=None, **kwargs):
         positions = self._positions_from_file_ids(file_ids)
         xcols = list(check_iter(xcols))
         ycols = list(check_iter(ycols))
-        return self._plot_many(positions, xcols, ycols, plottype=plottype, **kwargs)
+        return self._plot_many(
+            positions, xcols, ycols, plottype=plottype,
+            data_key=data_key, **kwargs,
+        )
 
     def _plot_many(self, positions, xcols, ycols, *, ax=None, fig=None,
-                   plottype=None, markers=None, **kwargs):
+                   plottype=None, markers=None, data_key=None, **kwargs):
         """Plot aligned ``(DataSet row, x column, y column)`` triples."""
         positions = list(positions)
         xcols = list(xcols)
@@ -663,6 +699,7 @@ class DataSet():
             plot_options['xunit'],
             plot_options['yunit'],
             plot_options['normalize_units'],
+            data_key=data_key,
         )
         colors = kwargs.pop('colors', None)
         labels = kwargs.pop('labels', None)
@@ -690,10 +727,13 @@ class DataSet():
                 plot_kwargs.setdefault('fillstyle', 'none')
             plot_kwargs['xshift'] = xshifts[position_count]
             plot_kwargs['yshift'] = yshifts[position_count]
-            self._plot_raw_curve(ax, item[0], item[1], item[2], xunits, yunits, plot_kwargs)
+            self._plot_raw_curve(
+                ax, item[0], item[1], item[2], xunits, yunits,
+                plot_kwargs, data_key=data_key,
+            )
         self._set_common_axis_labels(
             ax, positions[0], xcols[0], ycols[0], xunits, yunits,
-            xlabel=xlabel, ylabel=ylabel,
+            xlabel=xlabel, ylabel=ylabel, data_key=data_key,
         )
         self._apply_multi_plot_legend(ax, labels, plot_options, colorbar)
         axes_default(ax)
@@ -739,6 +779,15 @@ class DataSet():
             labels = self.data_set.loc[positions, 'label'].tolist()
         return ['' if pd.isna(label) else label for label in labels]
 
+    def _raw_data_at(self, position, data_key=None):
+        key = self.data_key if data_key is None else data_key
+        if key not in self.data_set.columns:
+            raise KeyError(f"{key} is not a DataSet column.")
+        raw_data = self.data_set.loc[position, key]
+        if not isinstance(raw_data, RawData):
+            raise TypeError(f"DataSet row {position} column {key} is not RawData.")
+        return raw_data
+
     def _colorbar_colors(self, positions, plot_options):
         colorby = plot_options['colorby']
         if colorby not in self.data_set.columns:
@@ -776,22 +825,24 @@ class DataSet():
             return plot_options['cbar_label']
         return self.column_axis_label(plot_options['colorby'])
 
-    def _plot_raw_curve(self, ax, position, xcol, ycol, xunit, yunit, kwargs):
-        raw_data = self.data_set.loc[position, self.data_key]
+    def _plot_raw_curve(self, ax, position, xcol, ycol, xunit, yunit, kwargs,
+                        data_key=None):
+        raw_data = self._raw_data_at(position, data_key)
         xdata, ydata, kwargs = raw_data.get_plot_series(xcol, ycol, xunit=xunit, yunit=yunit, **kwargs)
         ax.plot(xdata, ydata, **kwargs)
 
-    def _resolve_plot_units(self, positions, xcols, ycols, xunit=None, yunit=None, normalize_units=True):
-        x_units = self._collect_raw_units(positions, xcols)
-        y_units = self._collect_raw_units(positions, ycols)
+    def _resolve_plot_units(self, positions, xcols, ycols, xunit=None, yunit=None,
+                            normalize_units=True, data_key=None):
+        x_units = self._collect_raw_units(positions, xcols, data_key=data_key)
+        y_units = self._collect_raw_units(positions, ycols, data_key=data_key)
         target_x = self._target_plot_unit(x_units, xunit, normalize_units, 'x')
         target_y = self._target_plot_unit(y_units, yunit, normalize_units, 'y')
         return target_x, target_y
 
-    def _collect_raw_units(self, positions, cols):
+    def _collect_raw_units(self, positions, cols, data_key=None):
         units = []
         for position, col in zip(positions, cols):
-            raw_data = self.data_set.loc[position, self.data_key]
+            raw_data = self._raw_data_at(position, data_key)
             column_position = raw_data._resolve_col(col)
             units.append(raw_data.columns.loc[column_position, 'unit'])
         return units
@@ -811,12 +862,12 @@ class DataSet():
         return units[-1]
 
     def _set_common_axis_labels(self, ax, position, xcol, ycol, xunit, yunit,
-                                xlabel=None, ylabel=None):
+                                xlabel=None, ylabel=None, data_key=None):
         xunit_label = xunit.latex if xunit is not None else None
         yunit_label = yunit.latex if yunit is not None else None
         self.set_axis_labels(
             ax, position, xcol, ycol, xlabel=xlabel, ylabel=ylabel,
-            xunit=xunit_label, yunit=yunit_label,
+            xunit=xunit_label, yunit=yunit_label, data_key=data_key,
         )
 
     def create_labels(self, infos, file_ids=None, prefix=None, suffix=None, new_scale=None, digits=None, infoprefix=None, infosuffix=None, rows=None):
@@ -909,9 +960,12 @@ class DataSet():
             self.data_set.at[position, 'color'] = color
         self._set_or_add_column_metadata('color')
 
-    def set_axis_labels(self, ax, file_id, xcol=None, ycol=None, xlabel=None, ylabel=None, xunit=None, yunit=None):
+    def set_axis_labels(self, ax, file_id, xcol=None, ycol=None, xlabel=None,
+                        ylabel=None, xunit=None, yunit=None, data_key=None):
         position = self._position_from_file_id(file_id)
-        self.data_set.loc[position, self.data_key].set_axis_labels(ax, xcol, ycol, xlabel, ylabel, xunit, yunit)
+        self._raw_data_at(position, data_key).set_axis_labels(
+            ax, xcol, ycol, xlabel, ylabel, xunit, yunit,
+        )
 
     def create_colors(self, file_ids=None, colormap='rainbow', rows=None):
         if rows is not None:
@@ -959,18 +1013,27 @@ class DataSet():
         """
         Apply a unit-aware RawData expression to selected dataset rows.
 
-        Example:
+        Examples:
             ds.apply_raw_expr("r76-17", lambda rd: rd["v76"] / rd["i16set"])
+            ds.apply_raw_expr(
+                "resistance",
+                lambda rd, row: rd["voltage"] / row.scalar("current"),
+            )
         """
         if not callable(expr):
-            raise TypeError("expr should be callable and accept one RawData instance.")
+            raise TypeError("expr should be callable and accept RawData with optional row context.")
+        expression_arity = self._raw_expr_arity(expr)
         result_short = str(result_key).split('(')[0].strip()
         if idx_key is None:
             idx_key = f"idx_{result_short}"
         self._ensure_object_column(idx_key, info=True)
 
         def operation(raw_data, position):
-            raw_data[result_key] = expr(raw_data)
+            if expression_arity == 1:
+                value = expr(raw_data)
+            else:
+                value = expr(raw_data, _DataSetRowContext(self, position))
+            raw_data[result_key] = value
             result_col = raw_data._resolve_col(result_short)
             if label is not None:
                 raw_data.set_label(result_col, label)
@@ -983,8 +1046,80 @@ class DataSet():
             file_ids=file_ids,
             data_key=data_key,
             result_name=idx_key,
-            catches=(KeyError, TypeError),
+            catches=(KeyError, TypeError, ValueError),
         )
+
+    @staticmethod
+    def _raw_expr_arity(expr):
+        try:
+            signature = inspect.signature(expr)
+        except (TypeError, ValueError) as exc:
+            raise TypeError("expr should expose a callable signature with one or two arguments.") from exc
+        marker = object()
+        try:
+            signature.bind(marker, marker)
+            return 2
+        except TypeError:
+            pass
+        try:
+            signature.bind(marker)
+            return 1
+        except TypeError as exc:
+            raise TypeError("expr should accept one (rd) or two (rd, row) arguments.") from exc
+
+    def _physical_scalar_at(self, position, key, unit=None):
+        if key not in self.data_set.columns:
+            raise KeyError(f"Can't find DataSet column: {key}.")
+        value = self.data_set.loc[position, key]
+        if isinstance(value, PhysScalar):
+            return value
+        if isinstance(value, str):
+            value = value.strip()
+            if value == '':
+                raise ValueError(f"DataSet column {key!r} is empty.")
+            try:
+                value = PhysNum.from_str(value)
+            except (TypeError, ValueError):
+                try:
+                    return PhysScalar.from_str(value)
+                except (TypeError, ValueError) as exc:
+                    raise ValueError(
+                        f"DataSet column {key!r} value {value!r} is not a physical number."
+                    ) from exc
+        elif not isinstance(value, PhysNum):
+            try:
+                missing = bool(pd.isna(value))
+            except (TypeError, ValueError):
+                missing = False
+            if missing:
+                raise ValueError(f"DataSet column {key!r} is empty.")
+            if isinstance(value, bool) or not isinstance(value, Real):
+                raise TypeError(
+                    f"DataSet column {key!r} value should be numeric, PhysNum, or PhysScalar."
+                )
+
+        target_unit = self._physical_unit_for_scalar(key, unit)
+        if isinstance(value, PhysNum):
+            try:
+                combined_scale = target_unit.scale * value.scale
+                combined_unit = PhysUnit(combined_scale, PhysVar.from_var(target_unit.var))
+                return PhysScalar(value.value, combined_unit)
+            except ValueError:
+                return PhysScalar(value.rvalue, target_unit)
+        return PhysScalar(value, target_unit)
+
+    def _physical_unit_for_scalar(self, key, unit=None):
+        if unit is not None:
+            return unit if isinstance(unit, PhysUnit) else PhysUnit.from_str(unit)
+        metadata_rows = self._columns.index[self._columns['full'] == str(key)].tolist()
+        if not metadata_rows:
+            raise ValueError(f"DataSet column {key!r} has no unit metadata.")
+        target_unit = self._columns.loc[metadata_rows[0], 'unit']
+        if str(target_unit) == 'a.u.':
+            raise ValueError(
+                f"DataSet column {key!r} has no physical unit; pass unit= explicitly."
+            )
+        return target_unit
 
     def apply_raw_derivative(self, result_key, ycol, xcol, file_ids=None, data_key=None, idx_key=None, label=None):
         result_short = str(result_key).split('(')[0].strip()

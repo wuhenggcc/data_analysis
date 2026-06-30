@@ -6,7 +6,12 @@ import matplotlib.pyplot as plt
 import matplotlib.colors as mc
 import matplotlib.cm as cmx
 from matplotlib.colors import ListedColormap, LinearSegmentedColormap
+from matplotlib.collections import Collection, PolyCollection
+from matplotlib.lines import Line2D
+from matplotlib.patches import Patch, Rectangle
+from matplotlib.text import Text
 from matplotlib.ticker import AutoMinorLocator
+from types import MethodType
 
 from .publication_style import (
 	NATURE_DPI, NATURE_FONT_FAMILY, NATURE_INSET_TEXT_SIZE,
@@ -29,6 +34,35 @@ def register_twin_axis(primary_ax, twin_ax):
 		twins.append(twin_ax)
 	setattr(twin_ax, '_data_analysis_legend_host', host)
 	return host
+
+
+def _combined_auto_legend_data(legend, renderer):
+	"""Collect display-space collision data from all combined legend axes."""
+	bboxes = []
+	lines = []
+	offsets = []
+	for current_ax in legend._data_analysis_legend_axes:
+		for artist in current_ax._children:
+			if not artist.get_visible():
+				continue
+			if isinstance(artist, Line2D):
+				lines.append(artist.get_transform().transform_path(artist.get_path()))
+			elif isinstance(artist, Rectangle):
+				bboxes.append(artist.get_bbox().transformed(artist.get_data_transform()))
+			elif isinstance(artist, Patch):
+				lines.append(artist.get_transform().transform_path(artist.get_path()))
+			elif isinstance(artist, PolyCollection):
+				lines.extend(
+					artist.get_transform().transform_path(path)
+					for path in artist.get_paths()
+				)
+			elif isinstance(artist, Collection):
+				_, trans_offset, offsets_in, _ = artist._prepare_points()
+				if len(offsets_in):
+					offsets.extend(trans_offset.transform(offsets_in))
+			elif isinstance(artist, Text):
+				bboxes.append(artist.get_window_extent(renderer))
+	return bboxes, lines, offsets
 
 
 def combined_legend(ax, *, deduplicate=True, **kwargs):
@@ -56,10 +90,15 @@ def combined_legend(ax, *, deduplicate=True, **kwargs):
 			legend.remove()
 	if not handles:
 		return None
-	return host.legend(handles, labels, **kwargs)
+	legend = host.legend(handles, labels, **kwargs)
+	if legend._loc == 0 and len(axes) > 1:
+		legend._data_analysis_legend_axes = tuple(axes)
+		legend._auto_legend_data = MethodType(_combined_auto_legend_data, legend)
+	return legend
 
 
 def axes_default(ax, spine_width=None, tick_fs=None, twinx=False, inset=False, minorlocator=2):
+	twinx = twinx or hasattr(ax, '_data_analysis_legend_host')
 	if spine_width is None:
 		spine_width = NATURE_SPINE_WIDTH
 	if tick_fs is None:
@@ -86,7 +125,14 @@ def axes_default(ax, spine_width=None, tick_fs=None, twinx=False, inset=False, m
 	ax.xaxis.set_ticks_position('both')
 	ax.xaxis.set_minor_locator(AutoMinorLocator(minorlocator))
 	ax.yaxis.set_minor_locator(AutoMinorLocator(minorlocator))
-	if not twinx:
+	if twinx:
+		ax.yaxis.set_ticks_position('right')
+		ax.yaxis.set_label_position('right')
+		ax.tick_params(
+			axis='y', which='both', left=False, labelleft=False,
+			right=True, labelright=True,
+		)
+	else:
 		ax.yaxis.set_ticks_position('both')
 	ax.tick_params(axis='both',direction='in', length=major_ticker_length, width=major_ticker_width)
 	ax.tick_params(axis='both',which='minor',direction='in', length=minor_ticker_length, width=minor_ticker_width)

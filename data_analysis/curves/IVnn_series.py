@@ -48,7 +48,7 @@ class IVnnSeries(AbDataSeries):
         measures = list(measures) if measures is not None else list(self.measures)
         x = self._default_x() if x is None else x
         folder = self._plot_folder(picpath)
-        plot_kwargs = {'marker': 'o', 'fillstyle': 'none'} if plot_kwargs is None else dict(plot_kwargs)
+        # plot_kwargs = {'marker': 'o', 'fillstyle': 'none'} if plot_kwargs is None else dict(plot_kwargs)
         subtype = self._subtype_name()
         suffix = '' if suffix is None else f'_{suffix}'
         recipes = [
@@ -57,7 +57,7 @@ class IVnnSeries(AbDataSeries):
                 x=x,
                 folder=folder,
                 filename_prefix=f'{subtype}_{self.base}_dependence{suffix}',
-                plot_kwargs=plot_kwargs,
+                plot_kwargs={'legend': 'colorbar', "colorby": "temperature"},
             )
         ]
         if include_pairs:
@@ -68,7 +68,6 @@ class IVnnSeries(AbDataSeries):
                     pairs=pair_measure_aliases(measures),
                     folder=folder,
                     filename_prefix=f'{subtype}{suffix}',
-                    plot_kwargs=plot_kwargs,
                 )
             )
         if include_all_measures:
@@ -78,7 +77,6 @@ class IVnnSeries(AbDataSeries):
                     measures=measures,
                     folder=folder,
                     filename_prefix=f'{subtype}_all{suffix}',
-                    plot_kwargs=plot_kwargs,
                 )
             )
         return self.run_plot_recipes(recipes)

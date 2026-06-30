@@ -144,6 +144,19 @@ class RawData():
         data = read_data(filepath, filename, title_line, data_line, dialect)
         return cls(data, record=record)
 
+    def take_rows(self, positions, *, reverse=False, reset_index=True):
+        """Return selected positional rows while preserving column metadata."""
+        positions = list(positions)
+        data = self.data.iloc[positions, :].copy()
+        if reverse:
+            data = data.iloc[::-1, :]
+        if reset_index:
+            data = data.reset_index(drop=True)
+        result = RawData(data, record=self._inventory_record)
+        result._columns = self._columns.copy(deep=True)
+        result.data.columns = result._columns['full'].tolist()
+        return result
+
     def del_column(self, cols, inverse=False, key=False):
         tempcols = check_iter(cols)
         if inverse:
@@ -562,7 +575,6 @@ class RawData():
         ax2 = ax.twinx()
         register_twin_axis(ax, ax2)
         self.plot(xcols, ycols, ax=ax2, **kwargs)
-        axes_default(ax2, twinx=True)
         return ax2
     
     def plot_simple(self, ax, xcol, ycol, **kwargs):

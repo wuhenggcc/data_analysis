@@ -142,9 +142,7 @@ class VISeries(AbDataSeries):
     def init_mapping_data(self):
         ### For using all the methods in PeakFInder class
         self.mapping_data = MappingData(self.dataset, self.base)
-        self.mapping_data.create_mapping_data()
-        self.mapping_data.cal_diff()
-        self.mapping_data._show_sources_measures()
+        self.mapping_data.prepare()
 
     def sync_parameters(self):
         self.mapping_data.source = self.source
@@ -187,8 +185,11 @@ class VISeries(AbDataSeries):
                     continue
                 self.measure = measure
                 self.sync_parameters()
-                self.mapping_data.init_mapping()
-                self.mapping_data.mapping(f'IVmap_V{self.source}_I{self.measure}{label_suffix}')
+                self.mapping_data.plot_map(
+                    self.measure,
+                    quantity='dvdi',
+                    picname=f'IVmap_V{self.source}_I{self.measure}{label_suffix}',
+                )
         finally:
             self.data_key = old_data_key
 

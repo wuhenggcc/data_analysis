@@ -325,6 +325,20 @@ class TestDataSetPlotting(unittest.TestCase):
         )
         self.assertIsNone(ax2.get_legend())
 
+    def test_dataset_add_twin_uses_right_side_ticks_only(self):
+        ds = DataSet(pd.DataFrame({
+            "file_id": ["a"],
+            "data": [_plot_raw()],
+        }))
+        fig, ax = plt.subplots()
+
+        ax2 = ds.add_twin(ax, "a", "current", "voltage")
+        fig.canvas.draw()
+
+        for tick in ax2.yaxis.majorTicks + ax2.yaxis.minorTicks:
+            self.assertFalse(tick.tick1line.get_visible())
+            self.assertTrue(tick.tick2line.get_visible())
+
     def test_dataset_add_shows_legend_none_suppresses_labels(self):
         ds = DataSet(pd.DataFrame({
             "file_id": ["a", "b"],

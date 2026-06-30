@@ -49,7 +49,7 @@ class AllRowsByMeasure(PlotRecipe):
         results = []
         for measure in check_iter(self.measures):
             fig, ax = series.shows(rows, self.x, measure, **self.plot_kwargs)
-            series.show_legend(ax)
+            # series.show_legend(ax)
             if self.folder is not None:
                 series.save_fig(self.folder, self._filename(measure))
             results.append((fig, ax))

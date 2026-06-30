@@ -178,6 +178,13 @@ ds.apply_raw_expr(
     file_ids="all",
 )
 
+# Use a scalar condition stored in the corresponding DataSet row.
+ds.apply_raw_expr(
+    "resistance_from_setpoint",
+    lambda raw, row: raw["voltage"] / row.scalar("current"),
+    file_ids="all",
+)
+
 ds.apply_raw_derivative(
     "dV_dI",
     ycol="voltage",
@@ -189,6 +196,22 @@ ds.apply_raw_derivative(
 The batch methods add the generated column to every selected `RawData` and
 store its per-row column position in `idx_resistance` or `idx_dV_dI`. Missing
 aliases and invalid unit operations raise errors with dataset row/file context.
+
+The optional row context is read-only. `row.position` is the DataFrame index,
+`row.file_id` is the file identifier when present, and `row[key]` returns the
+original DataSet cell. `row.scalar(key)` combines that value with DataSet unit
+metadata and returns a `PhysScalar`. For example, a DataSet `current` value of
+`PhysNum.from_str("1m")` with registered unit `A` becomes a scalar representing
+`1 mA`. Plain numeric values are interpreted in the registered display unit.
+
+For an unregistered scalar column, provide the unit explicitly:
+
+```python
+ds.apply_raw_expr(
+    "resistance_from_bias",
+    lambda raw, row: raw["voltage"] / row.scalar("bias", unit="uA"),
+)
+```
 
 ### Multi-Curve Plotting
 

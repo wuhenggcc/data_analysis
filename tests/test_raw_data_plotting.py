@@ -6,6 +6,7 @@ import matplotlib.pyplot as plt
 import pandas as pd
 
 from data_analysis.basic.raw_data import RawData
+from data_analysis.general import combined_legend, register_twin_axis
 
 
 class TestRawDataPlotting(unittest.TestCase):
@@ -98,6 +99,25 @@ class TestRawDataPlotting(unittest.TestCase):
         )
         self.assertIsNone(ax2.get_legend())
 
+    def test_add_twin_uses_right_side_ticks_and_labels_only(self):
+        fig, ax = plt.subplots()
+        self.raw.add_show(ax, "current", "voltage_a")
+
+        ax2 = self.raw.add_twin(ax, "current", "voltage_b")
+        fig.canvas.draw()
+
+        self.assertEqual(ax2.yaxis.get_label_position(), "right")
+        for tick in ax2.yaxis.majorTicks + ax2.yaxis.minorTicks:
+            self.assertFalse(tick.tick1line.get_visible())
+            self.assertTrue(tick.tick2line.get_visible())
+        for tick in ax2.yaxis.majorTicks:
+            self.assertFalse(tick.label1.get_visible())
+            self.assertTrue(tick.label2.get_visible())
+
+        primary_tick = ax.yaxis.majorTicks[0]
+        self.assertTrue(primary_tick.label1.get_visible())
+        self.assertFalse(primary_tick.label2.get_visible())
+
     def test_show_legends_from_twin_resolves_primary_and_removes_stale_legend(self):
         _, ax = plt.subplots()
         self.raw.add_show(ax, "current", "voltage_a", label="primary")
@@ -133,6 +153,12 @@ class TestRawDataPlotting(unittest.TestCase):
         self.assertIsNone(first_twin.get_legend())
         self.assertIsNone(second_twin.get_legend())
 
+        ax.figure.canvas.draw()
+        for twin in (first_twin, second_twin):
+            for tick in twin.yaxis.majorTicks + twin.yaxis.minorTicks:
+                self.assertFalse(tick.tick1line.get_visible())
+                self.assertTrue(tick.tick2line.get_visible())
+
     def test_combined_legend_ignores_unrelated_axes(self):
         _, (ax, unrelated_ax) = plt.subplots(1, 2)
         unrelated_ax.plot([0, 1], [0, 1], label="unrelated")
@@ -144,6 +170,60 @@ class TestRawDataPlotting(unittest.TestCase):
             ["primary", "twin"],
         )
         self.assertIsNone(unrelated_ax.get_legend())
+
+    def test_best_combined_legend_avoids_twin_curve(self):
+        fig, ax = plt.subplots()
+        ax.plot([0, 1], [0, 0], label="primary")
+        ax.set_ylim(-0.1, 1.1)
+        ax2 = ax.twinx()
+        register_twin_axis(ax, ax2)
+        twin_line = ax2.plot([0.45, 1], [1.05, 1.05], label="twin")[0]
+        ax2.set_ylim(-0.1, 1.1)
+
+        legend = combined_legend(ax, loc="best")
+        fig.canvas.draw()
+
+        legend_bbox = legend.get_window_extent(fig.canvas.get_renderer())
+        twin_path = twin_line.get_transform().transform_path(twin_line.get_path())
+        self.assertFalse(twin_path.intersects_bbox(legend_bbox, filled=False))
+
+    def test_best_combined_legend_considers_multiple_twins_only(self):
+        fig, (ax, unrelated_ax) = plt.subplots(1, 2)
+        ax.plot([0, 1], [0, 0], label="primary")
+        ax.set_ylim(-0.1, 1.1)
+        twin_lines = []
+        for x_values in ([0, 0.55], [0.45, 1]):
+            twin = ax.twinx()
+            register_twin_axis(ax, twin)
+            twin_lines.extend(twin.plot(x_values, [1.05, 1.05], label=str(x_values)))
+            twin.set_ylim(-0.1, 1.1)
+        unrelated_ax.plot([0, 1], [0.5, 0.5], label="unrelated")
+
+        legend = combined_legend(ax)
+        fig.canvas.draw()
+
+        self.assertNotIn(unrelated_ax, legend._data_analysis_legend_axes)
+        legend_bbox = legend.get_window_extent(fig.canvas.get_renderer())
+        for line in twin_lines:
+            path = line.get_transform().transform_path(line.get_path())
+            self.assertFalse(path.intersects_bbox(legend_bbox, filled=False))
+
+    def test_explicit_combined_legend_location_is_not_repositioned(self):
+        fig, ax = plt.subplots()
+        ax.plot([0, 1], [0, 0], label="primary")
+        ax2 = ax.twinx()
+        register_twin_axis(ax, ax2)
+        twin_line = ax2.plot([0.45, 1], [1.05, 1.05], label="twin")[0]
+        ax2.set_ylim(-0.1, 1.1)
+
+        legend = combined_legend(ax, loc="upper right")
+        fig.canvas.draw()
+
+        self.assertEqual(legend._loc, 1)
+        self.assertFalse(hasattr(legend, "_data_analysis_legend_axes"))
+        legend_bbox = legend.get_window_extent(fig.canvas.get_renderer())
+        twin_path = twin_line.get_transform().transform_path(twin_line.get_path())
+        self.assertTrue(twin_path.intersects_bbox(legend_bbox, filled=False))
 
     def test_style_length_mismatch_is_rejected(self):
         with self.assertRaisesRegex(ValueError, "labels must contain 2 values"):
