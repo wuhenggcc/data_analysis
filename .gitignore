@@ -163,3 +163,4 @@ cython_debug/
 test.ipynb
 example_datafiles/*
 example_*/*
+.tmp/
