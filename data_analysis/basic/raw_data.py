@@ -6,9 +6,47 @@ import os
 from dataclasses import dataclass
 from numbers import Real
 
-from data_analysis.general import (axes_default, check_iter, linear_fit, read_data, check_fig_ax)
+from data_analysis.general import (
+    NATURE_AXIS_LABEL_SIZE, NATURE_DPI, NATURE_FONT_FAMILY,
+    NATURE_LEGEND_SIZE, axes_default, check_iter, combined_legend, linear_fit,
+    publication_subplots, read_data, register_twin_axis, save_figure,
+)
 from data_analysis.general.column_alias import parse_header_column, parse_header_columns
-from data_analysis.quantity import PhysNum, PhysVar, PhysUnit, Scale
+from data_analysis.quantity import PhysNum, PhysScalar, PhysVar, PhysUnit, Scale
+
+
+@dataclass(frozen=True)
+class SweepSegment:
+    direction: str
+    run: int | str = 0
+    start: Real | str | None = None
+    end: Real | str | None = None
+
+    BOUND_KEYWORDS = frozenset({'max', 'min', '-max', '-min'})
+
+    def __post_init__(self):
+        if self.direction not in ('up', 'down'):
+            raise ValueError("direction should be 'up' or 'down'.")
+        if not (
+            isinstance(self.run, int) and not isinstance(self.run, bool)
+            or self.run in ('first', 'last')
+        ):
+            raise ValueError("run should be 'first', 'last', or an integer index.")
+        for name, value in (('start', self.start), ('end', self.end)):
+            if isinstance(value, str):
+                if value not in self.BOUND_KEYWORDS:
+                    supported = ', '.join(sorted(self.BOUND_KEYWORDS))
+                    raise ValueError(
+                        f"Unsupported {name} keyword {value!r}; use one of {supported}."
+                    )
+            elif value is not None and not isinstance(value, Real):
+                raise TypeError(f"{name} should be a real number, extrema keyword, or None.")
+        if isinstance(self.start, Real) and isinstance(self.end, Real):
+            if self.direction == 'up' and self.start > self.end:
+                raise ValueError("An up segment requires start <= end.")
+            if self.direction == 'down' and self.start < self.end:
+                raise ValueError("A down segment requires start >= end.")
+
 
 @dataclass
 class RawDataColumn():
@@ -28,6 +66,12 @@ class RawDataColumn():
         ratio = other.unit.scale.ratio / self.unit.scale.ratio
         return other.series * ratio
 
+    def _scalar_as_self_scale(self, other):
+        if self.unit.dimension != other.unit.dimension:
+            raise TypeError(f"Can't calculate between different units ({self.unit}, {other.unit})")
+        ratio = other.unit.scale.ratio / self.unit.scale.ratio
+        return other.value * ratio
+
     def _binary_scalar(self, other, operator):
         if operator == 'add':
             return RawDataColumn(self.series + other, self.unit, self.name)
@@ -42,6 +86,8 @@ class RawDataColumn():
     def __add__(self, other):
         if isinstance(other, RawDataColumn):
             return RawDataColumn(self.series + self._other_as_self_scale(other), self.unit)
+        if isinstance(other, PhysScalar):
+            return RawDataColumn(self.series + self._scalar_as_self_scale(other), self.unit, self.name)
         if isinstance(other, Real):
             return self._binary_scalar(other, 'add')
         return NotImplemented
@@ -49,6 +95,8 @@ class RawDataColumn():
     def __sub__(self, other):
         if isinstance(other, RawDataColumn):
             return RawDataColumn(self.series - self._other_as_self_scale(other), self.unit)
+        if isinstance(other, PhysScalar):
+            return RawDataColumn(self.series - self._scalar_as_self_scale(other), self.unit, self.name)
         if isinstance(other, Real):
             return self._binary_scalar(other, 'sub')
         return NotImplemented
@@ -56,6 +104,8 @@ class RawDataColumn():
     def __mul__(self, other):
         if isinstance(other, RawDataColumn):
             return RawDataColumn(self.series * other.series, self.unit * other.unit)
+        if isinstance(other, PhysScalar):
+            return RawDataColumn(self.series * other.value, self.unit * other.unit)
         if isinstance(other, Real):
             return self._binary_scalar(other, 'mul')
         return NotImplemented
@@ -63,6 +113,8 @@ class RawDataColumn():
     def __truediv__(self, other):
         if isinstance(other, RawDataColumn):
             return RawDataColumn(self.series / other.series, self.unit / other.unit)
+        if isinstance(other, PhysScalar):
+            return RawDataColumn(self.series / other.value, self.unit / other.unit)
         if isinstance(other, Real):
             return self._binary_scalar(other, 'truediv')
         return NotImplemented
@@ -71,6 +123,8 @@ class RawDataColumn():
         return self.__add__(other)
 
     def __rsub__(self, other):
+        if isinstance(other, PhysScalar):
+            return RawDataColumn(self._scalar_as_self_scale(other) - self.series, self.unit, self.name)
         if isinstance(other, Real):
             return RawDataColumn(other - self.series, self.unit, self.name)
         return NotImplemented
@@ -89,6 +143,19 @@ class RawData():
     def from_file(cls, filepath, filename, title_line=0, data_line=1, dialect=None, record=None):
         data = read_data(filepath, filename, title_line, data_line, dialect)
         return cls(data, record=record)
+
+    def take_rows(self, positions, *, reverse=False, reset_index=True):
+        """Return selected positional rows while preserving column metadata."""
+        positions = list(positions)
+        data = self.data.iloc[positions, :].copy()
+        if reverse:
+            data = data.iloc[::-1, :]
+        if reset_index:
+            data = data.reset_index(drop=True)
+        result = RawData(data, record=self._inventory_record)
+        result._columns = self._columns.copy(deep=True)
+        result.data.columns = result._columns['full'].tolist()
+        return result
 
     def del_column(self, cols, inverse=False, key=False):
         tempcols = check_iter(cols)
@@ -227,6 +294,17 @@ class RawData():
     @property
     def columns(self):
         return self._columns
+
+    @property
+    def measures(self):
+        if self._inventory_record is not None:
+            roles = getattr(self._inventory_record, 'roles', {}) or {}
+            aliases = roles.get('measures', [])
+        else:
+            aliases = self._columns.loc[
+                self._columns['kind'] == 'voltage_measure', 'alias'
+            ].tolist()
+        return list(dict.fromkeys(alias for alias in aliases if alias != ''))
 
     def __getitem__(self, col):
         if isinstance(col, (list, tuple, slice)):
@@ -381,100 +459,122 @@ class RawData():
             self.set_unit(col, str(new_scale.scale)+self._columns['unit'][col]._var.unit)
         self._verify_columns()
 
-    def show(self, xcols, ycols, plottype='xy', **kwargs):
+    def plot(self, xcols, ycols, *, ax=None, fig=None, plottype='xy',
+             colors=None, labels=None, legend='auto', **kwargs):
+        """Plot one or more column pairs with consistent per-call styling."""
         xcols = self._resolve_cols(xcols)
         ycols = self._resolve_cols(ycols)
         if len(xcols) != len(ycols):
             raise ValueError(f"x ({len(xcols)}) have different shape with y ({len(ycols)}).")
-        kwargs = self._check_params(ycols, **kwargs)
-        self.fig, ax, kwargs = check_fig_ax(**kwargs)
-        match plottype:
-            case 'xy':
-                func = self.plot_xy
-            case 'iv'|'IV':
-                func = self.plot_iv
-            case 'ivflip':
-                func = self.plot_ivflip
-            case _:
-                raise ValueError(f"{plottype} is not supported!")
-        for col in zip(xcols, ycols):
-            if self.columns.loc[col[1], 'color'] != '':
-                kwargs['color'] = self.columns.loc[col[1], 'color']
-            if self.columns.loc[col[1], 'label'] != '':
-                kwargs['label'] = self.columns.loc[col[1], 'label']
-            func(ax, col[0], col[1], **kwargs)
-            try:
-                kwargs.pop('color')
-                kwargs.pop('label')
-            except KeyError:
-                pass
+        if not xcols:
+            raise ValueError("At least one x/y column pair is required.")
+
+        if ax is None:
+            if fig is not None:
+                raise ValueError("ax is required when fig is provided.")
+            fig, ax = publication_subplots()
+        elif fig is None:
+            fig = ax.figure
+        elif ax.figure is not fig:
+            raise ValueError("fig and ax must belong to the same Matplotlib figure.")
+
+        line_color = kwargs.pop('color', None)
+        line_label = kwargs.pop('label', None)
+        if colors is not None and line_color is not None:
+            raise ValueError("Use either color= or colors=, not both.")
+        if labels is not None and line_label is not None:
+            raise ValueError("Use either label= or labels=, not both.")
+        colors = self._plot_styles(
+            colors if colors is not None else line_color,
+            len(ycols), 'colors', self._column_styles(ycols, 'color'),
+        )
+        labels = self._plot_styles(
+            labels if labels is not None else line_label,
+            len(ycols), 'labels', self._column_styles(ycols, 'label'),
+        )
+
+        xlabel = kwargs.pop('xlabel', None)
+        ylabel = kwargs.pop('ylabel', None)
+        requested_xunit = kwargs.pop('xunit', None)
+        requested_yunit = kwargs.pop('yunit', None)
+        xunit = self._common_plot_unit(xcols, requested_xunit, 'x')
+        yunit = self._common_plot_unit(ycols, requested_yunit, 'y')
+
+        normalized_type = plottype.lower()
+        if normalized_type not in ('xy', 'iv', 'ivflip'):
+            raise ValueError(f"{plottype} is not supported!")
+        if normalized_type == 'iv':
+            ax.axhline(y=0, color='grey', ls='--')
+            ax.axvline(x=0, color='grey', ls='--')
+
+        for index, (xcol, ycol) in enumerate(zip(xcols, ycols)):
+            line_kwargs = dict(kwargs)
+            if colors[index] not in (None, ''):
+                line_kwargs['color'] = colors[index]
+            if labels[index] not in (None, ''):
+                line_kwargs['label'] = labels[index]
+            if normalized_type == 'ivflip':
+                self.plot_ivflip(ax, xcol, ycol, **line_kwargs)
+            else:
+                xdata, ydata, line_kwargs = self.get_plot_series(
+                    xcol, ycol, xunit=xunit, yunit=yunit, **line_kwargs,
+                )
+                ax.plot(xdata, ydata, **line_kwargs)
+
+        self.set_axis_labels(
+            ax, xcols[0], ycols[0], xlabel, ylabel,
+            xunit=xunit.latex, yunit=yunit.latex,
+        )
+        if legend in ('auto', 'normal') and (
+            legend == 'normal' or any(label not in (None, '') for label in labels)
+        ):
+            self.show_legends(ax)
+        elif legend not in ('auto', 'normal', None):
+            raise ValueError("legend must be 'auto', 'normal', or None.")
         axes_default(ax)
-        return self.fig, ax
+        self.fig = fig
+        return fig, ax
+
+    def show(self, xcols, ycols, plottype='xy', **kwargs):
+        return self.plot(xcols, ycols, plottype=plottype, **kwargs)
 
     def add_show(self, ax, xcols, ycols, **kwargs):
-        """
-        colors:
-        labels:
-        """
-        xcols = self._resolve_cols(xcols)
-        ycols = self._resolve_cols(ycols)
-        if len(xcols) != len(ycols):
-            raise ValueError(f"x ({len(xcols)}) have different shape with y ({len(ycols)}).")
-        kwargs = self._check_params(ycols, **kwargs)
-        for col in zip(xcols, ycols):
-            if self.columns.loc[col[1], 'color'] != '':
-                kwargs['color'] = self.columns.loc[col[1], 'color']
-            if self.columns.loc[col[1], 'label'] != '':
-                kwargs['label'] = self.columns.loc[col[1], 'label']
-            self.plot_simple(ax, col[0], col[1], **kwargs)
-            try:
-                kwargs.pop('color')
-                kwargs.pop('label')
-            except KeyError:
-                pass
-    
-    def _check_params(self, ycols, **kwargs):
-        colors = kwargs.get('colors')
-        labels = kwargs.get('labels')
-        if colors is not None:
-            colors = check_iter(colors)
-            for item in zip(ycols, colors):
-                self.set_color(item[0], item[1])
-            kwargs.pop('colors')
-        if labels is not None:
-            labels = check_iter(labels)
-            for item in zip(ycols, labels):
-                self.set_label(item[0], item[1])
-            kwargs.pop('labels')
-        return kwargs
-    
-    def _check_fig_ax(self, **kwargs):
-        self.fig = kwargs.get('fig')
-        ax = kwargs.get('ax')
-        if self.fig is None:
-            if ax is None:
-                self.fig, ax = plt.subplots()
-                self.fig.set_size_inches(5,5)
-            else:
-                raise KeyError(r"ax should be provided!")
-        else:
-            if ax is None:
-                raise KeyError(r"fig should be provided!")
-            else:
-                kwargs.pop('fig')
-                kwargs.pop('ax')
-        return self.fig, ax, kwargs
+        _, ax = self.plot(xcols, ycols, ax=ax, **kwargs)
+        return ax
+
+    @staticmethod
+    def _plot_styles(values, count, name, defaults):
+        if values is None:
+            return list(defaults)
+        if isinstance(values, str) or not hasattr(values, '__iter__'):
+            return [values] * count
+        values = list(values)
+        if len(values) != count:
+            raise ValueError(f"{name} must contain {count} values, got {len(values)}.")
+        return values
+
+    def _column_styles(self, columns, key):
+        return [self._columns.loc[column, key] for column in columns]
+
+    def _common_plot_unit(self, columns, requested_unit, axis_name):
+        units = [self._columns.loc[column, 'unit'] for column in columns]
+        target = requested_unit
+        if target is None:
+            target = units[0]
+        elif not isinstance(target, PhysUnit):
+            target = PhysUnit.from_str(target)
+        for unit in units:
+            if unit.dimension != target.dimension:
+                raise TypeError(
+                    f"Can't plot {axis_name}-axis data with incompatible units "
+                    f"({unit}, {target})."
+                )
+        return target
 
     def add_twin(self, ax, xcols, ycols, **kwargs):
-        xcols = self._resolve_cols(xcols)
-        ycols = self._resolve_cols(ycols)
         ax2 = ax.twinx()
-        self.add_show(ax2, xcols, ycols, **kwargs)
-        axes_default(ax2, twinx=True)
-        twinylabel = self._columns.loc[ycols[-1], 'variable'].abvar
-        twinyunit = self._columns.loc[ycols[-1], 'unit'].latex
-        twinylabel = "$%s\\ \\mathrm{(%s)}$" % (twinylabel, twinyunit)
-        ax2.set_ylabel(twinylabel, fontsize=15)
+        register_twin_axis(ax, ax2)
+        self.plot(xcols, ycols, ax=ax2, **kwargs)
         return ax2
     
     def plot_simple(self, ax, xcol, ycol, **kwargs):
@@ -635,8 +735,8 @@ class RawData():
             tempylabel = ylabel
         xxlabel = "$%s\\ \\mathrm{(%s)}$" % (tempxlabel, tempxunit)
         yylabel = "$%s\\ \\mathrm{(%s)}$" % (tempylabel, tempyunit)
-        ax.set_xlabel(xxlabel, fontsize=15)
-        ax.set_ylabel(yylabel, fontsize=15)
+        ax.set_xlabel(xxlabel, fontsize=NATURE_AXIS_LABEL_SIZE, fontfamily=NATURE_FONT_FAMILY)
+        ax.set_ylabel(yylabel, fontsize=NATURE_AXIS_LABEL_SIZE, fontfamily=NATURE_FONT_FAMILY)
     
     def show_legends(self, ax, **kwargs):
         frameon = kwargs.get('frameon')
@@ -646,24 +746,23 @@ class RawData():
         else:
             kwargs['frameon'] = frameon
         if fontsize is None:
-            kwargs['fontsize'] = 12
+            kwargs['fontsize'] = NATURE_LEGEND_SIZE
         else:
             kwargs['fontsize'] = fontsize
-        ft = fm.FontProperties(family='Arial',size=kwargs['fontsize'])
-        ax.legend(prop=ft, **kwargs)
+        ft = fm.FontProperties(family=NATURE_FONT_FAMILY, size=kwargs['fontsize'])
+        return combined_legend(ax, prop=ft, **kwargs)
 
-    def save_fig(self, filepath, filename, fig_type=None):
-        if not os.path.exists(filepath):
-            print("Created new folder: "+filepath)
-            os.makedirs(filepath)
-        if fig_type is None:
-            fig_type = [0]
-        elif isinstance(fig_type, int):
-            fig_type = [fig_type]
-        fig_type_list = ['.png', '.pdf', '.eps','.svg']
-        for i in fig_type:
-            targetname = filepath+'\\'+filename+fig_type_list[i]
-            self.fig.savefig(targetname, bbox_inches='tight', transparent=True, dpi=700)
+    def save_fig(self, filepath, filename, fig_type=None, *, dpi=NATURE_DPI, close=True,
+                 **savefig_kwargs):
+        figure = getattr(self, 'fig', None)
+        try:
+            return save_figure(
+                figure, filepath, filename, fig_type,
+                dpi=dpi, close=close, **savefig_kwargs,
+            )
+        finally:
+            if close:
+                self.fig = None
 
     def set(self, func, col, item, **kwargs):
         match func:
@@ -808,6 +907,111 @@ class RawData():
             positions.extend(range(int(sweep_run['start']), int(sweep_run['end']) + 1))
         positions = list(dict.fromkeys(positions))
         return RawData(self.data.iloc[positions, :].copy(), record=self._inventory_record)
+
+    def extract_sweep_segments(self, col, segments, tolerance=0, min_points=2):
+        """Extract bounded sweep runs and concatenate them in recipe order."""
+        if isinstance(segments, SweepSegment):
+            segments = [segments]
+        else:
+            try:
+                segments = list(segments)
+            except TypeError as exc:
+                raise TypeError("segments should be a SweepSegment or an iterable of them.") from exc
+        if not segments:
+            raise ValueError("At least one SweepSegment is required.")
+        if min_points < 1:
+            raise ValueError("min_points should be at least 1.")
+        if tolerance < 0:
+            raise ValueError("tolerance should be non-negative.")
+
+        column_position = self._resolve_col(col)
+        column_key = self._columns.loc[column_position, 'full']
+        values = self.data.loc[:, column_key].reset_index(drop=True)
+        positions = []
+        seen_positions = set()
+
+        for segment_index, segment in enumerate(segments):
+            if not isinstance(segment, SweepSegment):
+                raise TypeError(
+                    f"Segment {segment_index} should be a SweepSegment, "
+                    f"got {type(segment).__name__}."
+                )
+            runs = self.sweep_runs(
+                col, direction=segment.direction,
+                tolerance=tolerance, min_points=min_points,
+            )
+            if runs.empty:
+                raise ValueError(
+                    f"Segment {segment_index} has no {segment.direction} sweep runs."
+                )
+            try:
+                selected_run = self._select_sweep_runs(runs, segment.run).iloc[0]
+            except IndexError as exc:
+                raise ValueError(
+                    f"Segment {segment_index} cannot select {segment.direction} "
+                    f"run {segment.run!r}; {len(runs)} run(s) are available."
+                ) from exc
+
+            run_start = int(selected_run['start'])
+            run_end = int(selected_run['end'])
+            run_values = values.iloc[run_start:run_end + 1]
+            start = selected_run['x_start'] if segment.start is None else self._resolve_sweep_bound(
+                segment.start, run_values, segment_index, segment.direction,
+            )
+            end = selected_run['x_end'] if segment.end is None else self._resolve_sweep_bound(
+                segment.end, run_values, segment_index, segment.direction,
+            )
+            if segment.direction == 'up' and start > end:
+                raise ValueError(f"Segment {segment_index} requires start <= end.")
+            if segment.direction == 'down' and start < end:
+                raise ValueError(f"Segment {segment_index} requires start >= end.")
+
+            if segment.direction == 'up':
+                mask = (run_values >= start - tolerance) & (run_values <= end + tolerance)
+            else:
+                mask = (run_values <= start + tolerance) & (run_values >= end - tolerance)
+            selected_positions = run_values.index[mask].tolist()
+            if len(selected_positions) < min_points:
+                raise ValueError(
+                    f"Segment {segment_index} contains {len(selected_positions)} point(s) "
+                    f"after clipping; at least {min_points} are required."
+                )
+            for position in selected_positions:
+                if position not in seen_positions:
+                    seen_positions.add(position)
+                    positions.append(position)
+
+        result = RawData(
+            self.data.iloc[positions, :].copy(),
+            record=self._inventory_record,
+        )
+        result._columns = self._columns.copy(deep=True)
+        result._verify_columns()
+        return result
+
+    @staticmethod
+    def _resolve_sweep_bound(bound, run_values, segment_index, direction):
+        if not isinstance(bound, str):
+            return bound
+        clean_values = run_values.dropna()
+        if bound in ('max', 'min'):
+            candidates = clean_values.loc[clean_values > 0]
+            side = 'positive'
+        else:
+            candidates = clean_values.loc[clean_values < 0]
+            side = 'negative'
+        if candidates.empty:
+            raise ValueError(
+                f"Segment {segment_index} cannot resolve {bound!r}: selected "
+                f"{direction} run has no nonzero {side} values."
+            )
+        if bound == 'max':
+            return candidates.max()
+        if bound == 'min':
+            return candidates.min()
+        if bound == '-max':
+            return candidates.min()
+        return candidates.max()
 
     @staticmethod
     def _select_sweep_runs(runs, run):

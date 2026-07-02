@@ -4,7 +4,9 @@ import matplotlib.pyplot as plt
 import os
 
 from data_analysis.basic import RawData, DataSet
-from data_analysis.general import (axes_default, check_iter, linear_fit)
+from data_analysis.general import (
+    NATURE_LEGEND_SIZE, axes_default, check_iter, linear_fit,
+)
 
 class PeakPlotter(DataSet):
     """
@@ -144,7 +146,7 @@ class PeakPlotter(DataSet):
         else:
             ignore = None
         self.fig,ax=self.peaks.show([0,0],[1,3],ls='',marker='.',colors=['orange','green'],ignore=ignore)
-        ax.legend(fontsize=11)
+        ax.legend(fontsize=NATURE_LEGEND_SIZE)
         self.peaks.set_axis_labels(ax,0,1, ylabel='I_\mathrm{c}')
         return self.fig, ax
 
@@ -157,5 +159,5 @@ class PeakPlotter(DataSet):
         self.peaks.set_axis_labels(ax,0,4, ylabel='\mathrm{efficiency}',yunit='\%')
         return self.fig,ax
 
-    def save_fig(self, filename, fig_type=None):
-        return super().save_fig(self._picpath, filename, fig_type)
+    def save_fig(self, filename, fig_type=None, **kwargs):
+        return super().save_fig(self._picpath, filename, fig_type, **kwargs)

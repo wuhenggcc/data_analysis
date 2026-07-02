@@ -39,6 +39,15 @@ di.analyze_filename()
 di.save_inventory()
 ```
 
+Filename analysis restores saved and pending manual corrections from the
+changelog by default. Use a clean analysis only when you deliberately want to
+inspect the uncorrected filename and header result:
+
+```python
+di.analyze_filename()                    # analyze, then replay corrections
+di.analyze_filename(load_history=False) # analyze without correction history
+```
+
 Later:
 
 ```python
@@ -95,6 +104,361 @@ for alias in measures:
     ds.show_legend(ax)
 ```
 
+## Unit-Aware Analysis
+
+`RawData` columns carry physical-variable and unit metadata. Column expressions
+therefore calculate both the numeric values and the resulting unit. SI prefixes
+are parsed automatically, and common derived units are resolved through their
+seven-base-quantity dimensional signatures.
+
+```python
+import pandas as pd
+
+from data_analysis import RawData
+from data_analysis.quantity import PhysScalar, PhysUnit
+
+rd = RawData(pd.DataFrame({
+    "current (uA)": [1, 2, 4],
+    "voltage (mV)": [2, 6, 16],
+}))
+
+rd["resistance"] = rd["voltage"] / rd["current"]
+print(rd.data["resistance (kOhm)"])
+
+assert str(PhysUnit.from_str("mV") / PhysUnit.from_str("uA")) == "kOhm"
+```
+
+Supported unit algebra includes common SI units such as `Hz`, `N`, `Pa`, `J`,
+`W`, `C`, `V`, `Ohm`, `F`, `H`, `S`, and `Wb`, together with project units such
+as `T`, `Oe`, `deg`, `%`, and `a.u.`. For example, `V / A` resolves to `Ohm`
+and `W / A` resolves to `V`.
+
+### Scalars With Units
+
+A plain number is dimensionless, so dividing a voltage column by `2.0` keeps a
+voltage unit. Use `PhysScalar` when the scalar itself represents a physical
+quantity:
+
+```python
+rd["half_voltage"] = rd["voltage"] / 2.0
+
+current = PhysScalar(1, "uA")
+rd["resistance_at_1uA"] = rd["voltage"] / current
+
+# Compact equivalent:
+rd["resistance_at_2uA"] = rd["voltage"] / PhysScalar.from_str("2uA")
+```
+
+Assigning an explicit target unit rescales the calculated values:
+
+```python
+rd["resistance_ohm (Ohm)"] = rd["voltage"] / PhysScalar(1, "uA")
+```
+
+Addition and subtraction require compatible dimensions and convert the right
+operand to the left operand's display scale. Multiplication and division infer
+the corresponding derived unit.
+
+### Derived Columns And Batch Operations
+
+Derivatives use the same unit algebra. This example creates `dV/dI` with a
+resistance unit:
+
+```python
+rd.derivative("voltage", "current", result_key="dV_dI")
+```
+
+Apply the same expression or derivative to selected `RawData` rows in a
+`DataSet`:
+
+```python
+ds.apply_raw_expr(
+    "resistance",
+    lambda raw: raw["voltage"] / raw["current"],
+    file_ids="all",
+)
+
+# Use a scalar condition stored in the corresponding DataSet row.
+ds.apply_raw_expr(
+    "resistance_from_setpoint",
+    lambda raw, row: raw["voltage"] / row.scalar("current"),
+    file_ids="all",
+)
+
+ds.apply_raw_derivative(
+    "dV_dI",
+    ycol="voltage",
+    xcol="current",
+    file_ids="all",
+)
+```
+
+The batch methods add the generated column to every selected `RawData` and
+store its per-row column position in `idx_resistance` or `idx_dV_dI`. Missing
+aliases and invalid unit operations raise errors with dataset row/file context.
+
+The optional row context is read-only. `row.position` is the DataFrame index,
+`row.file_id` is the file identifier when present, and `row[key]` returns the
+original DataSet cell. `row.scalar(key)` combines that value with DataSet unit
+metadata and returns a `PhysScalar`. For example, a DataSet `current` value of
+`PhysNum.from_str("1m")` with registered unit `A` becomes a scalar representing
+`1 mA`. Plain numeric values are interpreted in the registered display unit.
+
+For an unregistered scalar column, provide the unit explicitly:
+
+```python
+ds.apply_raw_expr(
+    "resistance_from_bias",
+    lambda raw, row: raw["voltage"] / row.scalar("bias", unit="uA"),
+)
+```
+
+### Multi-Curve Plotting
+
+Labels and colors can be supplied once or per curve. Legends appear
+automatically when labels are available; pass `legend=None` to suppress them.
+Compatible units are normalized to the first curve's display unit without
+modifying stored data, or can be selected explicitly with `xunit` and `yunit`.
+Plots with up to four curves use Matplotlib's default color cycle. Larger plots
+generate a fresh palette for the selected rows using `cmap="rainbow"` by
+default; pass `cmap` to choose another palette.
+
+```python
+fig, ax = ds.shows(
+    [0, 1, 2],
+    "current",
+    "voltage",
+    labels=["2 K", "4 K", "6 K"],
+    colors=["navy", "teal", "orange"],
+    xunit="uA",
+    yunit="mV",
+)
+```
+
+For dense parameter sweeps, replace a long legend with a physical-symbol
+colorbar:
+
+```python
+fig, ax = ds.shows(
+    "all",
+    "current",
+    "voltage",
+    legend="colorbar",
+    colorby="temperature",
+    cmap="viridis",
+)
+```
+
+Dataset column metadata renders the colorbar as a physical quantity, for
+example `$T\ \mathrm{(K)}$` for temperature or `$B\ \mathrm{(T)}$` for field.
+An explicit `cbar_label` overrides this generated label.
+
+Twin-axis curves contribute to one consolidated legend on the primary axis:
+
+```python
+fig, ax = ds.show(0, "current", "voltage", label="voltage")
+ax2 = ds.add_twin(ax, 0, "current", "resistance", label="resistance")
+ds.show_legend(ax, loc="best")
+```
+
+Package-created figures use Nature's 89 mm single-column width with a square
+canvas. Axis text is 7 pt, tick and legend text is 6 pt, and lines and spines
+default to 0.75 pt. These values follow Nature's production-artwork guidance
+for 5--7 pt text and 0.25--1 pt strokes:
+[Nature final-submission guidance](https://www.nature.com/nature/for-authors/final-submission).
+
+`save_fig()` defaults to 300 dpi and closes and releases the figure after all
+requested formats are written, which keeps long plotting runs from accumulating
+Matplotlib figures:
+
+```python
+ds.save_fig(picpath, "curve")
+```
+
+Use `close=False` only when the same figure must remain open for more editing or
+another save. Pass `dpi=...` to override the raster resolution. For line plots,
+PDF is preferable for publication because text and strokes remain vector-based:
+
+```python
+ds.save_fig(picpath, "curve", fig_type=1)  # PDF
+```
+
+To override the publication canvas, supply an existing figure and axes or resize
+the returned figure before saving:
+
+```python
+fig, ax = plt.subplots(figsize=(6, 4))
+ds.add_shows(ax, "all", "current", "voltage")
+```
+
+`add_show()`, `add_shows()`, and `add_twin()` use the same temporary
+`color`/`colors` and `label`/`labels` rules as the corresponding `show` methods;
+plot-time styling does not overwrite stored metadata.
+
+### Sweep Detection And Segment Extraction
+
+`RawData.sweep_runs()` identifies monotonic `up` and `down` runs while allowing
+a numeric tolerance for flat or noisy points. Extract a complete branch with
+`extract_sweep()`:
+
+```python
+descending = rd.extract_sweep("current", "down", run="first")
+descending.show("current", "voltage")
+```
+
+Use `SweepSegment` to clip ranges inside runs and concatenate them in a chosen
+order. Bounds are inclusive and expressed in the selected column's display
+unit:
+
+```python
+from data_analysis import SweepSegment
+
+segments = [
+    SweepSegment("up", run=0, start=0, end="max"),
+    SweepSegment("down", run=0, start=0, end="-max"),
+]
+
+selected = rd.extract_sweep_segments("current", segments)
+selected.show("current", "voltage")
+```
+
+Symbolic bounds are resolved independently from the selected run, excluding
+zero and NaN values:
+
+- `"max"`: largest positive run value.
+- `"min"`: smallest positive run value.
+- `"-max"`: most negative run value.
+- `"-min"`: negative run value closest to zero.
+
+Keywords can be used for either `start` or `end`. This is useful when repeated
+cycles have different amplitudes because each segment follows the extrema of
+its own selected run.
+
+For a measurement acquired as `0 -> 100 -> -100 -> 0`, this produces the
+ordered trace `0 -> 100`, followed by only the `0 -> -100` portion of the
+descending run. Source row order, units, labels, and colors are preserved.
+
+Apply the same segment recipe to a dataset without modifying its original
+`data` column:
+
+```python
+ds.extract_raw_sweep_segments(
+    "current",
+    segments,
+    result_data_key="data_selected",
+)
+
+ds.data_key = "data_selected"
+fig, ax = ds.shows("all", "current", "voltage")
+
+# Restore the original RawData column when finished.
+ds.data_key = "data"
+```
+
+## Measurement Series and Auto Plotting
+
+`DataSet` is the generic container for inventory rows and raw data. Registered
+measurement series such as `IVSeries`, `VISeries`, `RHSeries`, `MappingData`,
+and `IVnnSeries` are typed wrappers around a `DataSet`; they add
+measurement-specific setup, labels, derived columns, and `auto_plot()`
+workflows.
+
+If the selected files have an inferable subtype, call `auto_plot()` directly on
+the dataset:
+
+```python
+from data_analysis import DataSet
+
+ivh = di.get(subtype="IVH")
+ds = DataSet.from_inventory(ivh)
+
+ds.auto_plot()
+```
+
+You can also create the typed wrapper explicitly. This is useful when the
+dataset subtype is mixed, missing, or when you want to choose the scan base
+yourself:
+
+```python
+from data_analysis import IVSeries, RHSeries
+
+iv = ds.as_series("IV", base="field")
+iv.auto_plot(suffix="device_A")
+
+rh = DataSet.from_inventory(di.get(subtype="RHT")).as_series("RH", base="temperature")
+rh.auto_plot(SH=True)
+```
+
+The wrapper shares the underlying `DataSet` by default, so labels, colors,
+derived columns, and rescaling are visible from both objects:
+
+```python
+iv = ds.as_series("IV", base="field")
+iv.create_labels("field", infosuffix="T")
+
+print(ds.info)
+```
+
+Use `copy=True` when you want an independent working copy:
+
+```python
+iv_copy = ds.as_series("IV", base="field", copy=True)
+iv_copy.auto_plot(suffix="trial")
+```
+
+`IVnnT` and `IVnnH` are registered as `IVnnSeries`, so they can use the same
+entry point:
+
+```python
+ivnn_t = DataSet.from_inventory(di.get(subtype="IVnnT"))
+ivnn_t.auto_plot()
+
+ivnn = ivnn_t.as_series("IVnn")
+ivnn.auto_plot(
+    measures=["v23x", "v23y", "v35x", "v35y"],
+    x="i89set",
+    picpath="IVnnT/T_dependence",
+)
+```
+
+### Custom Series
+
+Package code can register a new series with a decorator:
+
+```python
+from data_analysis import AbDataSeries, register_series
+
+@register_series(kind="MySeries", subtypes={"MySeriesT": "temperature"})
+class MySeries(AbDataSeries):
+    def auto_plot(self, **kwargs):
+        ...
+```
+
+Notebook or runtime code can register an existing class:
+
+```python
+from data_analysis import register_series_type
+
+register_series_type(
+    kind="MySeries",
+    series_class=MySeries,
+    subtypes={"MySeriesT": "temperature", "MySeriesH": "field"},
+)
+```
+
+For reusable plotting protocols, register a strategy function. Runtime
+registrations last only for the current Python session; put them in an imported
+module if you want them to be persistent.
+
+```python
+from data_analysis import register_auto_plot_strategy
+
+def my_protocol(series, **kwargs):
+    series.run_plot_recipe(...)
+
+register_auto_plot_strategy("MySeries", my_protocol)
+```
+
 Record-aware filters can select files by parsed metadata:
 
 ```python
@@ -111,7 +475,7 @@ silently returning the wrong files.
 ## Manual Corrections
 
 Raw `.dat` files are never edited. Corrections are stored in the inventory
-`record` and every edit is appended to
+`record`. When `save_inventory()` is called, pending edits are appended to
 `data_inventory/data_inventory_changelog.jsonl`.
 
 ```python
@@ -125,6 +489,92 @@ di.set_column_field(file_id, "v23yfh", "component", "y")
 di.set_record_tag(file_id, "checked")
 
 di.save_inventory()
+```
+
+### Filename Condition Corrections
+
+Use conditions for scalar values that describe a whole file, even if the key is
+not one of the standard fields. For example, a fixed gate value or a bottom gate
+voltage can be stored as `gate` or `bottom_gate`:
+
+```python
+file_id = "064"
+
+di.set_condition(file_id, "current", "10u", unit="A")
+di.set_condition(file_id, "gate", "-10", unit="V")
+di.set_condition(file_id, "bottom_gate", "-10", unit="V")
+di.save_inventory()
+```
+
+If the value is present in the filename, extract it by token position. The
+filename is split on underscores:
+
+```python
+# NANE35_064_IVnhG_V76_I16_V23_V35_10K_10u
+di.set_condition_from_filename("064", "current", token=-1, unit="A")
+
+# NANE35_045_IVnnH_I89_V23_V35_V76_5K_ac1mA
+di.set_condition_from_filename("045", "current", token=-1)
+
+# NANE35_045_IVnnH_I89_V23_V35_V76_5K_17.77Hz
+di.set_condition_from_filename("045", "frequency", token=-1)
+
+# NANE35_064_IVnhG_V76_I16_V23_V35_10K_-10_f-12
+di.set_condition_from_filename("064", "gate", token=-2, unit="V")
+di.set_condition_from_filename("064", "bottom_gate", token=-2, unit="V")
+di.save_inventory()
+```
+
+For `current` and `frequency`, unit suffixes are understood automatically:
+`ac1mA` is stored as value `1m` with unit `A`, and `17.77Hz` is stored as
+value `17.77` with unit `Hz`.
+
+For safer extraction from irregular filenames, use a regex with a named
+`value` group:
+
+```python
+di.set_condition_from_filename(
+    "064",
+    "bottom_gate",
+    pattern=r"_(?P<value>-?\d+)_f-12$",
+    unit="V",
+)
+di.save_inventory()
+```
+
+Custom scalar conditions are queryable and are exported by
+`DataSet.from_inventory()`:
+
+```python
+selected = di.get(condition={"bottom_gate": "-10V"})
+ds = DataSet.from_inventory(selected)
+
+ds.ds[["filename", "current", "gate", "bottom_gate"]]
+ds.meta["units"]["bottom_gate"]
+```
+
+## Filtering a DataSet
+
+`DataSet.get()` returns a new dataset and accepts physical values with units:
+
+```python
+ds = DataSet.from_inventory(di.get(subtype="IV"))
+
+ds_10k = ds.get(temperature="10K")
+ds_selected = ds.get(temperature="10K", subtype="IVnnT")
+ds_by_name = ds.get(has="IVnnT")
+```
+
+Filtering uses the current dataset values, including manual edits. The subset
+has independent row metadata but reuses the loaded `RawData` objects.
+
+Select stable file IDs in a specific order, or remove files while preserving
+the current dataset order:
+
+```python
+comparison = ds.select(["005", "002", "009"])
+without_bad_file = ds.drop("004")
+empty = ds.drop("all")
 ```
 
 ## Comparing Devices

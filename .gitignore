@@ -49,6 +49,7 @@ coverage.xml
 *.py,cover
 .hypothesis/
 .pytest_cache/
+.pytest_*/
 cover/
 
 # Translations
@@ -162,3 +163,4 @@ cython_debug/
 test.ipynb
 example_datafiles/*
 example_*/*
+.tmp/

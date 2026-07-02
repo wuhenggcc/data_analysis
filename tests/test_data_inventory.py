@@ -39,9 +39,12 @@ def test_strict_get_and_record_filters(tmp_path):
     assert len(di.get(has_measure="v23xfh").inventory) == 2
     assert len(di.get(has_role=("gate_return", "v76ret")).inventory) == 1
     assert len(di.get(condition={"temperature": "40K"}).inventory) == 1
+    assert len(di.get(condition={"temperature": "40000mK"}).inventory) == 1
 
     with pytest.raises(KeyError):
         di.get(temperautre="40K")
+    with pytest.raises(TypeError, match="incompatible units"):
+        di.get(condition={"temperature": "40A"})
 
 
 def test_stable_file_ids_append_without_shifting(tmp_path):
@@ -64,6 +67,60 @@ def test_stable_file_ids_append_without_shifting(tmp_path):
     assert reloaded.inventory.loc[2, "filename"] == "dev_000_IVgateT_I16_V76(gate)_V23_30K"
 
 
+def test_new_files_remain_marked_after_auto_analysis(tmp_path):
+    di, raw, inventory_path = _inventory(
+        tmp_path,
+        [
+            "dev_001_IVgateT_I16_V76(gate)_V23_40K",
+            "dev_002_IVgateT_I16_V76(gate)_V23_50K",
+        ],
+    )
+    di.save_inventory(inventory_path.parent)
+
+    _write_dat(raw / "dev_003_RnnH_I16_V23_1T.dat")
+    reloaded = DataInventory.init_from_filedir(raw, inventory_path=inventory_path)
+
+    assert reloaded.inventory["needs_analysis"].tolist() == ["False", "False", "True"]
+    new_file_id = reloaded.inventory.loc[2, "file_id"]
+    record = reloaded.record(new_file_id)
+    assert reloaded.inventory.loc[2, "type"] == "RH"
+    assert reloaded.inventory.loc[2, "subtype"] == "RnnH"
+    assert record.curve_type == "RH"
+    assert record.subtype == "RnnH"
+    assert reloaded.inventory.loc[2, "record"] != ""
+    assert reloaded.inventory.loc[2, "columns"] != ""
+
+    reloaded.save_inventory(inventory_path.parent)
+    unchanged = DataInventory.init_from_filedir(raw, inventory_path=inventory_path)
+    assert unchanged.inventory["needs_analysis"].tolist() == ["False", "False", "False"]
+
+
+def test_modified_files_remain_marked_after_auto_analysis(tmp_path):
+    di, raw, inventory_path = _inventory(
+        tmp_path,
+        [
+            "dev_001_IVgateT_I16_V76(gate)_V23_40K",
+            "dev_002_IVgateT_I16_V76(gate)_V23_50K",
+        ],
+    )
+    di.save_inventory(inventory_path.parent)
+
+    (raw / "dev_002_IVgateT_I16_V76(gate)_V23_50K.dat").write_text(
+        "timestamp\tset_curr_16 (A)\tret_volt_76 (V)\tmeas_volt_Y_23FH (V)\ttemperature (K)\tfield (T)\n"
+        "0\t0\t0\t0\t4\t0\n"
+        "1\t0\t0\t0\t4\t0\n",
+        encoding="utf-8",
+    )
+    reloaded = DataInventory.init_from_filedir(raw, inventory_path=inventory_path)
+
+    assert reloaded.inventory["needs_analysis"].tolist() == ["False", "True"]
+    changed_file_id = reloaded.inventory.loc[1, "file_id"]
+    record = reloaded.record(changed_file_id)
+    assert "v23yfh" in record.columns
+    assert reloaded.inventory.loc[1, "record"] != ""
+    assert reloaded.inventory.loc[1, "columns"] != ""
+
+
 def test_legacy_saved_file_ids_are_preserved(tmp_path):
     di, raw, inventory_path = _inventory(tmp_path, ["dev_001_IVgateT_I16_V76(gate)_V23_40K"])
     di.save_inventory(inventory_path.parent)
@@ -82,6 +139,18 @@ def test_legacy_saved_file_ids_are_preserved(tmp_path):
     reloaded = DataInventory.init_from_filedir(raw, inventory_path=inventory_path)
 
     assert reloaded.inventory["file_id"].tolist() == ["legacyhash123", "001"]
+
+
+@pytest.mark.parametrize("subtype", ["RnnH", "RnhH"])
+def test_rh_like_subtypes_parse_as_rh_type(tmp_path, subtype):
+    di, _, _ = _inventory(tmp_path, [f"dev_001_{subtype}_I16_V23_1T"])
+    file_id = di.inventory.loc[0, "file_id"]
+    record = di.record(file_id)
+
+    assert di.inventory.loc[0, "type"] == "RH"
+    assert di.inventory.loc[0, "subtype"] == subtype
+    assert record.curve_type == "RH"
+    assert record.subtype == subtype
 
 
 def test_record_edits_are_record_only_and_changeloged(tmp_path):
@@ -107,6 +176,8 @@ def test_record_edits_are_record_only_and_changeloged(tmp_path):
     assert (raw / "dev_001_IVgateT_I16_V76(gate)_V23_40K.dat").read_text(encoding="utf-8") == raw_before
 
     changelog = inventory_path.parent / "data_inventory_changelog.jsonl"
+    assert not changelog.exists()
+    di.save_inventory(inventory_path.parent)
     events = [json.loads(line) for line in changelog.read_text(encoding="utf-8").splitlines()]
     assert {event["operation"] for event in events} >= {
         "set_condition",
@@ -116,6 +187,63 @@ def test_record_edits_are_record_only_and_changeloged(tmp_path):
         "set_record_tag",
     }
     assert all(event["raw_unchanged"] is True for event in events)
+
+
+def test_record_metadata_edits_update_inventory_and_record(tmp_path):
+    di, _, inventory_path = _inventory(
+        tmp_path,
+        [
+            "dev_001_IVgateT_I16_V76(gate)_V23_40K",
+            "dev_002_IVgateT_I16_V76(gate)_V23_50K",
+        ],
+    )
+    file_ids = di.inventory["file_id"].tolist()
+
+    di.set_record_field(file_ids, "subtype", "RnnH", reason="wrong type when recording data")
+    di.set_record_field(file_ids[0], "type", "RH", reason="wrong type when recording data")
+
+    assert di.inventory["subtype"].tolist() == ["RnnH", "RnnH"]
+    for file_id in file_ids:
+        assert di.record(file_id).subtype == "RnnH"
+    assert di.inventory.loc[0, "type"] == "RH"
+    assert di.record(file_ids[0]).curve_type == "RH"
+
+    di.save_inventory(inventory_path.parent)
+    reloaded = DataInventory.from_json(inventory_path)
+    assert reloaded.inventory["subtype"].tolist() == ["RnnH", "RnnH"]
+    assert reloaded.record(file_ids[0]).subtype == "RnnH"
+    assert reloaded.inventory.loc[0, "type"] == "RH"
+    assert reloaded.record(file_ids[0]).curve_type == "RH"
+
+
+def test_set_condition_rejects_metadata_fields(tmp_path):
+    di, _, _ = _inventory(tmp_path, ["dev_001_IVgateT_I16_V76(gate)_V23_40K"])
+    file_id = di.inventory.loc[0, "file_id"]
+
+    with pytest.raises(KeyError, match="set_record_field"):
+        di.set_condition(file_id, "subtype", "RnnH")
+
+
+def test_changelog_is_deferred_until_save_and_not_duplicated(tmp_path):
+    di, _, inventory_path = _inventory(tmp_path, ["dev_001_IVgateT_I16_V76(gate)_V23_40K"])
+    file_id = di.inventory.loc[0, "file_id"]
+    changelog = inventory_path.parent / "data_inventory_changelog.jsonl"
+
+    di.set_record_field(file_id, "subtype", "RnnH", reason="wrong type when recording data")
+    assert not changelog.exists()
+
+    di.save_inventory(inventory_path.parent)
+    first_events = changelog.read_text(encoding="utf-8").splitlines()
+    assert len(first_events) == 1
+    event = json.loads(first_events[0])
+    assert event["operation"] == "set_record_field"
+    assert event["path"] == "subtype"
+    assert event["old_value"] == "IVgateT"
+    assert event["new_value"] == "RnnH"
+
+    di.save_inventory(inventory_path.parent)
+    second_events = changelog.read_text(encoding="utf-8").splitlines()
+    assert second_events == first_events
 
 
 @pytest.mark.parametrize(
@@ -184,6 +312,92 @@ def test_record_helpers_accept_single_and_iterable_file_ids(tmp_path):
         assert "checked" in record.tags
 
 
+def test_set_condition_from_filename_token_and_regex_persist(tmp_path):
+    di, _, inventory_path = _inventory(
+        tmp_path,
+        [
+            "NANE35_064_IVnhG_V76_I16_V23_V35_10K_10u",
+            "NANE35_065_IVnhG_V76_I16_V23_V35_10K_-10_f-12",
+        ],
+    )
+    file_ids = di.inventory["file_id"].tolist()
+
+    di.set_condition(file_ids[0], "bottom_gate", "-3", unit="V", reason="manual correction")
+    di.set_condition_from_filename(file_ids[0], "current", token=-1, unit="A", reason="current token")
+    di.set_condition_from_filename(file_ids[1], "gate", token=-2, unit="V", reason="gate token")
+    di.set_condition_from_filename(
+        file_ids[1],
+        "bottom_gate",
+        pattern=r"_(?P<value>-?\d+)_f-12$",
+        unit="V",
+        reason="bottom gate token",
+    )
+
+    assert di.record(file_ids[0]).conditions["current"].value == "10u"
+    assert di.record(file_ids[0]).conditions["bottom_gate"].value == "-3"
+    assert di.record(file_ids[1]).conditions["gate"].value == "-10"
+    assert di.record(file_ids[1]).conditions["bottom_gate"].value == "-10"
+    assert len(di.get(condition={"bottom_gate": {"value": "-10", "unit": "V"}}).inventory) == 1
+
+    di.save_inventory(inventory_path.parent)
+    reloaded = DataInventory.from_json(inventory_path)
+    assert reloaded.record(file_ids[0]).conditions["current"].value == "10u"
+    assert reloaded.record(file_ids[1]).conditions["bottom_gate"].unit == "V"
+
+
+def test_set_condition_from_filename_parses_unit_suffixed_tokens(tmp_path):
+    di, _, _ = _inventory(
+        tmp_path,
+        [
+            "NANE35_045_IVnnH_I89_V23_V35_V76_5K_ac1mA",
+            "NANE35_046_IVnnH_I89_V23_V35_V76_5K_dc-2uA",
+            "NANE35_047_IVnnH_I89_V23_V35_V76_5K_17.77Hz",
+            "NANE35_048_IVnnH_I89_V23_V35_V76_5K_1.5kHz",
+            "NANE35_049_IVnnH_I89_V23_V35_V76_5K_10u",
+            "NANE35_050_IVnnH_I89_V23_V35_V76_5K_freq17Hz",
+        ],
+    )
+    file_ids = di.inventory["file_id"].tolist()
+
+    di.set_condition_from_filename(file_ids[0], "current", token=-1)
+    di.set_condition_from_filename(file_ids[1], "current", token=-1)
+    di.set_condition_from_filename(file_ids[2], "frequency", token=-1)
+    di.set_condition_from_filename(file_ids[3], "frequency", token=-1)
+    di.set_condition_from_filename(file_ids[4], "current", token=-1, unit="A")
+    di.set_condition_from_filename(
+        file_ids[5],
+        "frequency",
+        pattern=r"freq(?P<value>\d+)(?P<unit>Hz)$",
+    )
+
+    assert di.record(file_ids[0]).conditions["current"].value == "1m"
+    assert di.record(file_ids[0]).conditions["current"].unit == "A"
+    assert di.record(file_ids[1]).conditions["current"].value == "-2u"
+    assert di.record(file_ids[1]).conditions["current"].unit == "A"
+    assert di.record(file_ids[2]).conditions["frequency"].value == "17.77"
+    assert di.record(file_ids[2]).conditions["frequency"].unit == "Hz"
+    assert di.record(file_ids[3]).conditions["frequency"].value == "1.5k"
+    assert di.record(file_ids[3]).conditions["frequency"].unit == "Hz"
+    assert di.record(file_ids[4]).conditions["current"].value == "10u"
+    assert di.record(file_ids[4]).conditions["current"].unit == "A"
+    assert di.record(file_ids[5]).conditions["frequency"].value == "17"
+    assert di.record(file_ids[5]).conditions["frequency"].unit == "Hz"
+
+
+def test_set_condition_from_filename_validates_extraction(tmp_path):
+    di, _, _ = _inventory(tmp_path, ["NANE35_064_IVnhG_V76_I16_V23_V35_10K_10u"])
+    file_id = di.inventory.loc[0, "file_id"]
+
+    with pytest.raises(ValueError, match="exactly one"):
+        di.set_condition_from_filename(file_id, "current")
+    with pytest.raises(ValueError, match="named value group"):
+        di.set_condition_from_filename(file_id, "current", pattern=r"_(10u)$")
+    with pytest.raises(ValueError, match="did not match"):
+        di.set_condition_from_filename(file_id, "current", pattern=r"(?P<value>missing)")
+    with pytest.raises(IndexError, match="token"):
+        di.set_condition_from_filename(file_id, "current", token=99)
+
+
 def test_analyze_filename_accepts_file_ids_not_positions(tmp_path):
     di, _, _ = _inventory(
         tmp_path,
@@ -221,6 +435,45 @@ def test_dataset_from_inventory_derives_runtime_compatibility_columns(tmp_path):
     assert ds.ds.loc[0, "idx_field"] == 5
     assert ds.ds.loc[0, "field"].rvalue == -8
     assert ds.meta["units"]["field"] == "T"
+
+
+def test_dataset_from_inventory_exports_custom_scalar_conditions(tmp_path):
+    di, _, _ = _inventory(tmp_path, ["NANE35_064_IVnhG_V76_I16_V23_V35_10K_-10_f-12"])
+    file_id = di.inventory.loc[0, "file_id"]
+    di.set_condition_from_filename(file_id, "bottom_gate", token=-2, unit="V")
+    di.set_condition(file_id, "gate", "-2.5", unit="V")
+
+    ds = DataSet.from_inventory(di)
+
+    assert "bottom_gate" in ds.ds.columns
+    assert "gate" in ds.ds.columns
+    assert ds.ds.loc[0, "bottom_gate"].value == -10
+    assert ds.ds.loc[0, "gate"].value == -2.5
+    assert ds.meta["units"]["bottom_gate"] == "V"
+    assert ds.meta["units"]["gate"] == "V"
+    assert ds.meta["units"]["temperature"] == "K"
+    assert ds.meta["units"]["field"] == "T"
+
+
+def test_dataset_from_inventory_exports_unit_suffixed_filename_conditions(tmp_path):
+    di, _, _ = _inventory(
+        tmp_path,
+        [
+            "NANE35_045_IVnnH_I89_V23_V35_V76_5K_ac1mA",
+            "NANE35_047_IVnnH_I89_V23_V35_V76_5K_17.77Hz",
+        ],
+    )
+    file_ids = di.inventory["file_id"].tolist()
+    di.set_condition_from_filename(file_ids[0], "current", token=-1)
+    di.set_condition_from_filename(file_ids[1], "frequency", token=-1)
+
+    ds = DataSet.from_inventory(di)
+
+    assert ds.ds.loc[0, "current"].value == 1
+    assert str(ds.ds.loc[0, "current"].scale) == "m"
+    assert ds.ds.loc[1, "frequency"].value == 17.77
+    assert ds.meta["units"]["current"] == "A"
+    assert ds.meta["units"]["frequency"] == "Hz"
 
 
 def test_dataset_from_inventory_applies_record_alias_edits_to_rawdata(tmp_path):

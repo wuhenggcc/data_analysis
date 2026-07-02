@@ -2,7 +2,7 @@ import matplotlib.pyplot as plt
 from pandas import DataFrame
 from math import sqrt
 
-from data_analysis.general import (axes_default, check_iter)
+from data_analysis.general import (axes_default, check_iter, publication_subplots)
 from data_analysis.basic import RawData, DataSet
 from data_analysis.quantity import PhysNum, PhysVar, PhysUnit, Scale
 
@@ -113,8 +113,7 @@ class Vtime(DataSet):
         else:
             self.vtdata.auto_scale([0])
             self.vtdata.rescale([1,2,3], rescale)
-        self.fig, ax = plt.subplots()
-        self.fig.set_size_inches(5,5)
+        self.fig, ax = publication_subplots()
         if Ipeak:
             self.vtdata.data.iloc[:,0] *=sqrt(2)
             kwargs['xlabel'] = 'I_\mathrm{peak}'

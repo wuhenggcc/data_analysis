@@ -1,3 +1,4 @@
+import re
 from functools import total_ordering
 
 from ._unit_registry import (
@@ -225,6 +226,48 @@ class PhysUnit():
         if not isinstance(other, PhysUnit):
             return NotImplemented
         return PhysUnit(self._scale / other._scale, self._var / other._var)
+
+
+class PhysScalar():
+    """
+    Scalar numeric value with a physical unit.
+
+    The stored value is expressed in the display scale of ``unit``. For
+    example, ``PhysScalar(1, "uA")`` means 1 microampere.
+    """
+    def __init__(self, value: float, unit: str | PhysUnit) -> None:
+        self._value = value
+        if isinstance(unit, PhysUnit):
+            self._unit = unit
+        else:
+            self._unit = PhysUnit.from_str(unit)
+
+    @property
+    def value(self):
+        return self._value
+
+    @property
+    def unit(self):
+        return self._unit
+
+    @property
+    def rvalue(self):
+        return self._value * self._unit.scale.ratio
+
+    @classmethod
+    def from_str(cls, value_str: str):
+        value_text = str(value_str).strip()
+        pattern = r"^(?P<value>[+-]?(?:(?:\d+(?:\.\d*)?)|(?:\.\d+))(?:[eE][+-]?\d+)?)(?P<unit>.+)$"
+        match = re.fullmatch(pattern, value_text)
+        if match is None:
+            raise ValueError(f"Can't convert {value_str} to PhysScalar.")
+        return cls(float(match.group("value")), match.group("unit").strip())
+
+    def __repr__(self) -> str:
+        return f"{self._value}{self._unit}"
+
+    def __str__(self) -> str:
+        return f"{self._value}{self._unit}"
 
 
 class PhysNum():

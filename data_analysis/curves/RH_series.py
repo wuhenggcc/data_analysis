@@ -2,8 +2,11 @@ import os
 import matplotlib.pyplot as plt
 
 from data_analysis.basic import RawData, AbDataSeries
+from data_analysis.curves.registry import register_series
 from data_analysis.general import check_iter
 
+
+@register_series(kind='RH', subtypes={'RHT': 'temperature', 'RHI': 'current', 'RnnH': 'field', 'RnhH': 'field'})
 class RHSeries(AbDataSeries):
     def __init__(self, data_set, base, metadata=None) -> None:
         #print('init iv')
@@ -244,6 +247,7 @@ class RHSeries(AbDataSeries):
         print("*data from DataInventory:\n -self.init_from_inventory()")
 
     def auto_plot(self, SH=False, picpath=None):
+        self.SH = SH
         self.init_from_inventory()
         self._show_sources_measures()
         temppicpath=os.getcwd()
@@ -397,4 +401,4 @@ class RHSeries(AbDataSeries):
             else:
                 raise ValueError(r"Can't normalize target on target field!")
             normvalue = tempdata.data.iloc[normfieldidx, self.data_set.loc[row,f'idx_measure_{count}']].mean()
-            super().norm_datas(row, f'idx_measure_{count}', normvalue=normvalue)
+            self.dataset.norm_datas(row, f'idx_measure_{count}', normvalue=normvalue)

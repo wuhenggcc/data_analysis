@@ -6,7 +6,7 @@ from scipy import signal
 import matplotlib.pyplot as plt
 from matplotlib import cm
 
-from data_analysis.general import (axes_default, check_iter, linear_fit)
+from data_analysis.general import (axes_default, check_iter, linear_fit, publication_subplots)
 from data_analysis.basic import RawData
 from data_analysis.quantity import PhysNum, PhysVar, PhysUnit, Scale
 
@@ -20,9 +20,10 @@ class PeakFinder():
     5. export_peaks()
     """
 
-    def __init__(self, mapping_data, dvdionly=False) -> None:
+    def __init__(self, mapping_data, dvdionly=False, data_key=None) -> None:
         self.mpdata = mapping_data
         self.dvdionly = dvdionly
+        self.data_key = mapping_data.mapping_data_key if data_key is None else data_key
         self._check_mpdata()
         #self.init_mapping_data(measure)
         self.test_single = True
@@ -30,15 +31,17 @@ class PeakFinder():
         self.init_linearfit_parameters()
     
     def _check_mpdata(self):
-        if 'mapping_data' not in self.mpdata.data_set.columns:
-            raise TypeError('Unsupported MappingData, please use this class after initializing the MappingData!')
+        if self.data_key not in self.mpdata.data_set.columns:
+            raise TypeError(
+                f'Unsupported MappingData: {self.data_key} is not prepared. '
+                'Call mapping.prepare() first.'
+            )
         else:
             self.mpdata.data_set['peaks'] = ''
     
     def init_mapping_data(self, measure):
         self.mpdata.measure = measure
-        self.mpdata.init_from_inventory()
-        self.mpdata.init_mapping()
+        self.mpdata.prepare(result_data_key=self.data_key)
 
     def reset_peaks(self):
         self.mpdata.data_set['peaks'] = ''
@@ -96,11 +99,15 @@ class PeakFinder():
             indices = check_iter(rows)
         for idx in indices:
             temppeaks, temppeakprop = func(idx, **kwargs)
-            tempdata = self.mpdata.ds.loc[idx,self.mpdata.data_key].data.iloc[temppeaks,:]
+            prepared = self.mpdata.ds.loc[idx, self.data_key]
+            tempdata = prepared.take_rows(temppeaks)
             for key in temppeakprop:
-                tempdata.insert(len(tempdata.columns), key+' (a.u.)', temppeakprop[key])
+                tempdata.data.insert(
+                    len(tempdata.data.columns), key+' (a.u.)', temppeakprop[key]
+                )
+                tempdata.update_columns()
             #print(tempdata)
-            self.mpdata.ds.loc[idx,'peaks'] = RawData(tempdata)
+            self.mpdata.ds.loc[idx,'peaks'] = tempdata
             self.temppeakprops.append(temppeakprop)
         
     def examine_peaks(self, rows=None, single=False, mode='iv'):
@@ -118,36 +125,45 @@ class PeakFinder():
             indices = check_iter(rows)
         if single:
             for idx in indices:
-                fig,ax = plt.subplots()
-                tempdata = self.mpdata.ds.loc[idx,self.mpdata.data_key]
-                xx = tempdata.data.iloc[:,self.mpdata.ds.loc[idx, 'idx_source']]
+                fig,ax = publication_subplots()
+                tempdata = self.mpdata.ds.loc[idx, self.data_key]
+                source_col = self.mpdata._source_col(idx, tempdata)
+                xx = tempdata.data.iloc[:, source_col]
                 match mode:
                     case 'iv':
-                        colv = self.mpdata._search_measure(idx)[1]
+                        colv = self.mpdata._search_measure(idx, data_key=self.data_key)[1]
                         yy = tempdata.data.iloc[:, colv]
                         pyy = self.mpdata.ds.loc[idx,'peaks'].data.iloc[:, colv]
                     case 'dvdi':
-                        coldv = self.mpdata._search_measure(idx)[2]
+                        coldv = self.mpdata._search_measure(idx, data_key=self.data_key)[2]
                         yy = tempdata.data.iloc[:, coldv]
                         pyy = self.mpdata.ds.loc[idx,'peaks'].data.iloc[:, coldv]
+                    case _:
+                        raise ValueError("mode should be 'iv' or 'dvdi'.")
                 ax.plot(xx, yy)
-                ax.set_title(self.mpdata.ds.loc[idx,'filename'])
-                pxx = self.mpdata.ds.loc[idx,'peaks'].data.iloc[:, self.mpdata.ds.loc[idx, 'idx_source']]
+                if 'filename' in self.mpdata.ds.columns:
+                    ax.set_title(self.mpdata.ds.loc[idx,'filename'])
+                pxx = self.mpdata.ds.loc[idx,'peaks'].data.iloc[:, source_col]
                 ax.plot(pxx,pyy,ls='',marker='x',ms=10,mec='darkorange')
         else:
-            fig,ax,axcb = self.mpdata.mapping()
+            fig,ax,axcb = self.mpdata.plot_map(
+                self.mpdata.measure,
+                quantity='dvdi',
+                data_key=self.data_key,
+            )
             for idx in indices:
                 tempdata = self.mpdata.ds.loc[idx,'peaks']
                 tempx = self.mpdata.data_set.loc[idx,self.mpdata.base]
                 if isinstance(tempdata, RawData):
-                    xx = [tempx for item in tempdata.data.iloc[:, self.mpdata.ds.loc[idx, 'idx_source']]]
-                    yy = tempdata.data.iloc[:, self.mpdata.ds.loc[idx, 'idx_source']]
+                    source_col = self.mpdata._source_col(idx, tempdata)
+                    xx = [tempx for item in tempdata.data.iloc[:, source_col]]
+                    yy = tempdata.data.iloc[:, source_col]
                     ax.plot(xx,yy,ls='',marker='x',ms=10,mec='lightgreen')
             return fig, ax, axcb
 
     def scipy_find_peaks(self, idx):
-        tempdata = self.mpdata.data_set.loc[idx, self.mpdata.data_key]
-        coly = self.mpdata._search_measure(idx)[2]
+        tempdata = self.mpdata.data_set.loc[idx, self.data_key]
+        coly = self.mpdata._search_measure(idx, data_key=self.data_key)[2]
         peaks, props = signal.find_peaks(tempdata.data.iloc[:,coly], self.height, self.threshold,\
                                    self.distance, self.prominence, self.width, self.wlen,\
                                    self.rel_height, self.plateau_size)
@@ -159,7 +175,7 @@ class PeakFinder():
         forpeaks['a'] = []
         forpeaks['b'] = []
         loc = []
-        tempdata = self.mpdata.data_set.loc[index, self.mpdata.data_key]
+        tempdata = self.mpdata.data_set.loc[index, self.data_key]
         for idx in tempdata.data.index[:-self.num-1]:
             x = tempdata.data.iloc[idx:idx+self.num, self.mpdata._colc]
             y = tempdata.data.iloc[idx:idx+self.num, self._coldv]
@@ -195,7 +211,7 @@ class PeakFinder():
             peaks['dR'].append('None')
 
         if TEST_SINGLE:
-            fig , ax1 = plt.subplots()
+            fig , ax1 = publication_subplots()
             ax1.axhline(y=0, color='grey', ls='--')
             #plt.plot(datas['V'][:1-num], b, color='b', marker='x', label='slope',alpha=0.5)
             if showax2:

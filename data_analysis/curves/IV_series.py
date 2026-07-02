@@ -1,10 +1,13 @@
 import pandas as pd
 import os
 from data_analysis.basic import AbDataSeries
-from data_analysis.curves import MappingData
+from data_analysis.curves.registry import register_series
 from data_analysis.general import make_colors, check_iter, axes_default
 from data_analysis.quantity import PhysNum
+from .mapping_data import MappingData
 
+
+@register_series(kind='IV', subtypes={'IVH': 'field', 'IVT': 'temperature'}, default_base='field')
 class IVSeries(AbDataSeries):
     """
     1. set_columns()
@@ -125,10 +128,8 @@ class IVSeries(AbDataSeries):
 
     def init_mapping_data(self):
         ### For using all the methods in PeakFInder class
-        self.mapping_data = MappingData(self.data_set, self.base, self.meta)
-        self.mapping_data.create_mapping_data()
-        self.mapping_data.cal_diff()
-        self.mapping_data._show_sources_measures()
+        self.mapping_data = MappingData(self.dataset, self.base)
+        self.mapping_data.prepare()
 
     def sync_parameters(self):
         self.mapping_data.source = self.source
@@ -139,39 +140,45 @@ class IVSeries(AbDataSeries):
         print("*data from DataInventory:\n -self.init_from_inventory()")
     
     def auto_plot(self, picpath=None, suffix=None):
+        old_data_key = self.data_key
         self.init_from_inventory()
-        if self.base == 'temperature':
-            subtype = 'IVT'
-        elif self.base == 'field':
-            subtype = 'IVH'
-        if suffix is None:
-            label_suffix = ''
-        else:
-            label_suffix = '_'+suffix
-        temppicpath=os.getcwd()
-        temppicpath = os.path.join(temppicpath, f'{subtype}_pics')
-        if picpath is None:
-            self.picpath = os.path.join(temppicpath, f'{subtype}_I{self.source}{label_suffix}')
-        else:
-            self.picpath = os.path.join(temppicpath, picpath)
-        for measure in self.measures:
-            if measure == '':
-                continue
-            self.measure = measure
-            tempname = f'{subtype}_I{self.source}_V{self.measure}'
-            self.plot_all(tempname)
-        tempmeasure = '_'.join(list(filter(lambda x: x!='', self.measures)))
-        tempname = f'{subtype}_I{self.source}_V{tempmeasure}'
-        self.plot_each(tempname)
-        self.init_mapping_data()
-        for measure in self.measures:
-            if measure == '':
-                continue
-            self.measure = measure
-            self.sync_parameters()
-            self.mapping_data.init_mapping()
-            self.mapping_data.mapping(f'IVmap_I{self.source}_V{self.measure}{label_suffix}')
-        self.data_key = 'data'
+        try:
+            if self.base == 'temperature':
+                subtype = 'IVT'
+            elif self.base == 'field':
+                subtype = 'IVH'
+            if suffix is None:
+                label_suffix = ''
+            else:
+                label_suffix = '_'+suffix
+            temppicpath=os.getcwd()
+            temppicpath = os.path.join(temppicpath, f'{subtype}_pics')
+            if picpath is None:
+                self.picpath = os.path.join(temppicpath, f'{subtype}_I{self.source}{label_suffix}')
+            else:
+                self.picpath = os.path.join(temppicpath, picpath)
+            for measure in self.measures:
+                if measure == '':
+                    continue
+                self.measure = measure
+                tempname = f'{subtype}_I{self.source}_V{self.measure}'
+                self.plot_all(tempname)
+            tempmeasure = '_'.join(list(filter(lambda x: x!='', self.measures)))
+            tempname = f'{subtype}_I{self.source}_V{tempmeasure}'
+            self.plot_each(tempname)
+            self.init_mapping_data()
+            for measure in self.measures:
+                if measure == '':
+                    continue
+                self.measure = measure
+                self.sync_parameters()
+                self.mapping_data.plot_map(
+                    self.measure,
+                    quantity='dvdi',
+                    picname=f'IVmap_I{self.source}_V{self.measure}{label_suffix}',
+                )
+        finally:
+            self.data_key = old_data_key
 
     def auto_peak(self, prominence=None, prefix=None, suffix=None):
         self.init_from_inventory()

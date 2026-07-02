@@ -3,11 +3,13 @@ import os
 import hashlib
 import re
 import json
+import warnings
 from datetime import datetime, timezone
 from dataclasses import asdict, dataclass
 
 from data_analysis.general import check_iter
 from data_analysis.general.column_alias import HeaderColumn, parse_header_columns, alias_map
+from data_analysis.quantity import values_match
 
 
 @dataclass(frozen=True)
@@ -93,6 +95,8 @@ class DataInventory():
     def __init__(self, inventory: pd.DataFrame, inventory_path=None) -> None:
         self.inventory = inventory.astype(object)
         self._inventory_file_path = inventory_path
+        self._pending_changelog = []
+        self.history_replay_errors = []
     
 
     @classmethod
@@ -113,7 +117,16 @@ class DataInventory():
         data_inventory = cls(inventory)
         data_inventory._inventory_file_path = filepath
         if analyze_changed and cache_loaded:
+            changed_file_ids = data_inventory.inventory.loc[
+                data_inventory.inventory['needs_analysis'].isin([True, 'True', 'true', '1', 1]),
+                'file_id',
+            ].tolist()
             data_inventory.analyze_changed()
+            if changed_file_ids:
+                data_inventory.inventory.loc[
+                    data_inventory.inventory['file_id'].isin(changed_file_ids),
+                    'needs_analysis',
+                ] = 'True'
         return data_inventory
 
     @classmethod
@@ -294,10 +307,20 @@ class DataInventory():
                 merged_rows.append(row)
                 continue
             old_row = cached_by_relpath.loc[relpath].copy()
-            unchanged = all(
-                str(old_row.get(key, '')) == str(row[key])
-                for key in ['file_size', 'modified_time']
-            ) and not force_alias_analysis and str(old_row.get('columns', '')) != '' and str(old_row.get('record', '')) != ''
+            has_cached_analysis = (
+                not force_alias_analysis
+                and str(old_row.get('columns', '')) != ''
+                and str(old_row.get('record', '')) != ''
+            )
+            same_size = str(old_row.get('file_size', '')) == str(row['file_size'])
+            same_mtime = str(old_row.get('modified_time', '')) == str(row['modified_time'])
+            same_header = True
+            if same_size and not same_mtime:
+                try:
+                    same_header = str(old_row.get('header_hash', '')) == cls._header_hash(relpath)
+                except OSError:
+                    same_header = False
+            unchanged = has_cached_analysis and same_size and (same_mtime or same_header)
             for key in ['relpath', 'filedir', 'filename', 'file_size', 'modified_time']:
                 old_row[key] = row[key]
             old_row['needs_analysis'] = str(not unchanged)
@@ -339,19 +362,23 @@ class DataInventory():
         changed_positions = self.inventory.index[
             self.inventory['needs_analysis'].isin([True, 'True', 'true', '1', 1])
         ]
-        self._analyze_positions(changed_positions)
+        self._analyze_positions(changed_positions, load_history=True)
 
-    def analyze_filename(self, file_ids=None):
+    def analyze_filename(self, file_ids=None, load_history=True):
         if file_ids is None:
             positions = self.inventory.index
         else:
             positions = self._positions_from_file_ids(file_ids)
-        self._analyze_positions(positions)
+        self._analyze_positions(positions, load_history=load_history)
 
-    def _analyze_positions(self, positions):
+    def _analyze_positions(self, positions, load_history=False):
+        positions = list(positions)
+        self.history_replay_errors = []
         for position in positions:
             self._analyze_file(position)
             self.inventory.loc[position, 'needs_analysis'] = 'False'
+        if load_history:
+            self._replay_history(positions)
 
     def _analyze_file(self, idx):
         infos = self.inventory.loc[idx, 'filename'].split('_')
@@ -536,6 +563,8 @@ class DataInventory():
 
     @classmethod
     def _parse_curve_type(cls, subtype):
+        if re.match(r'^R(?:nn|nh)H$', str(subtype), re.IGNORECASE):
+            return 'RH'
         match = cls._curve_type_re.match(str(subtype))
         if match is None:
             return ''
@@ -578,13 +607,160 @@ class DataInventory():
         return [self._position_from_file_id(file_id) for file_id in check_iter(file_ids)]
 
     def _changelog_path(self):
+        path = self._history_path()
+        folder = os.path.dirname(path)
+        if not os.path.exists(folder):
+            os.makedirs(folder)
+        return path
+
+    def _history_path(self):
         if self._inventory_file_path is None:
             folder = os.path.join(os.getcwd(), 'data_inventory')
         else:
             folder = os.path.dirname(self._inventory_file_path)
-        if not os.path.exists(folder):
-            os.makedirs(folder)
         return os.path.join(folder, 'data_inventory_changelog.jsonl')
+
+    @staticmethod
+    def _normalized_history_relpath(relpath):
+        if relpath in ('', None) or pd.isna(relpath):
+            return ''
+        return os.path.normcase(os.path.abspath(os.path.normpath(str(relpath))))
+
+    def _history_error(self, message, event=None, line=None):
+        error = {'error': message, 'event': event}
+        if line is not None:
+            error['line'] = line
+        self.history_replay_errors.append(error)
+        warnings.warn(message, RuntimeWarning, stacklevel=3)
+
+    def _read_history_events(self):
+        events = []
+        path = self._history_path()
+        if os.path.exists(path):
+            with open(path, encoding='utf-8', errors='replace') as rf:
+                for line_number, line in enumerate(rf, start=1):
+                    if not line.strip():
+                        continue
+                    try:
+                        event = json.loads(line)
+                    except json.JSONDecodeError as exc:
+                        self._history_error(
+                            f"Can't parse inventory history line {line_number}: {exc}.",
+                            line=line_number,
+                        )
+                        continue
+                    if not isinstance(event, dict):
+                        self._history_error(
+                            f"Inventory history line {line_number} is not an event object.",
+                            event=event,
+                            line=line_number,
+                        )
+                        continue
+                    events.append(event)
+        events.extend(dict(event) for event in self._pending_changelog)
+        return events
+
+    def _replay_history(self, positions):
+        selected_positions = set(positions)
+        positions_by_relpath = {}
+        positions_by_file_id = {}
+        for position in selected_positions:
+            relpath = self._normalized_history_relpath(self.inventory.loc[position, 'relpath'])
+            if relpath:
+                positions_by_relpath[relpath] = position
+            positions_by_file_id[str(self.inventory.loc[position, 'file_id'])] = position
+
+        for event in self._read_history_events():
+            event_relpath = self._normalized_history_relpath(event.get('relpath', ''))
+            position = positions_by_relpath.get(event_relpath)
+            if position is None:
+                position = positions_by_file_id.get(str(event.get('file_id', '')))
+            if position is None:
+                continue
+            try:
+                self._apply_history_event(position, event)
+            except (KeyError, TypeError, ValueError) as exc:
+                file_id = self.inventory.loc[position, 'file_id']
+                self._history_error(
+                    f"Can't replay inventory history for file_id {file_id}: {exc}",
+                    event=event,
+                )
+
+    def _apply_history_event(self, position, event):
+        operation = event.get('operation')
+        path = str(event.get('path', ''))
+        new_value = event.get('new_value')
+        file_id = self.inventory.loc[position, 'file_id']
+        record = self.record(file_id)
+
+        if operation == 'rename_alias':
+            parts = path.split('.')
+            if len(parts) != 2 or not isinstance(new_value, dict):
+                raise ValueError(f"Invalid rename_alias event path {path!r}.")
+            old_alias = parts[1]
+            new_alias = str(new_value.get('alias', ''))
+            if not new_alias:
+                raise ValueError("rename_alias event has no new alias.")
+            columns = dict(record.columns)
+            if old_alias in columns:
+                columns.pop(old_alias)
+            elif new_alias not in columns:
+                raise KeyError(f"Neither alias {old_alias!r} nor {new_alias!r} exists.")
+            columns[new_alias] = dict(new_value)
+            roles = self._replace_alias_in_roles(record.roles, old_alias, new_alias)
+            record = self._updated_record(record, columns=columns, roles=roles)
+        elif operation == 'set_condition':
+            parts = path.split('.')
+            if len(parts) != 2 or not isinstance(new_value, dict):
+                raise ValueError(f"Invalid set_condition event path {path!r}.")
+            conditions = dict(record.conditions)
+            conditions[parts[1]] = QuantityInfo(**new_value)
+            record = self._updated_record(record, conditions=conditions)
+        elif operation == 'set_role':
+            parts = path.split('.')
+            if len(parts) != 2 or not isinstance(new_value, list):
+                raise ValueError(f"Invalid set_role event path {path!r}.")
+            roles = dict(record.roles)
+            roles[parts[1]] = list(dict.fromkeys(new_value))
+            record = self._updated_record(record, roles=roles)
+        elif operation == 'set_column_field':
+            parts = path.split('.')
+            if len(parts) != 3:
+                raise ValueError(f"Invalid set_column_field event path {path!r}.")
+            alias, field = parts[1], parts[2]
+            if alias not in record.columns:
+                raise KeyError(f"Alias {alias!r} does not exist.")
+            columns = dict(record.columns)
+            column = dict(columns[alias])
+            column[field] = new_value
+            columns[alias] = column
+            record = self._updated_record(record, columns=columns)
+        elif operation == 'set_record_field':
+            field = {'record.sample': 'sample'}.get(path, path)
+            value = str(new_value)
+            if field == 'sample':
+                record = self._updated_record(record, sample=value)
+            elif field == 'order':
+                record = self._updated_record(record, order=value)
+                self.inventory.loc[position, 'order'] = value
+            elif field == 'type':
+                record = self._updated_record(record, curve_type=value)
+                self.inventory.loc[position, 'type'] = value
+            elif field == 'subtype':
+                record = self._updated_record(record, subtype=value)
+                self.inventory.loc[position, 'subtype'] = value
+            else:
+                raise ValueError(f"Unsupported record field {path!r}.")
+        elif operation == 'set_record_tag':
+            if not isinstance(new_value, list):
+                raise ValueError("set_record_tag event value should be a list.")
+            tags = list(dict.fromkeys(new_value))
+            record = self._updated_record(record, tags=tags)
+            self.inventory.loc[position, 'tag'] = tags[-1] if tags else ''
+        else:
+            raise ValueError(f"Unsupported history operation {operation!r}.")
+
+        self._write_record(file_id, record)
 
     def _log_record_edit(self, operation, file_id, path, old_value, new_value, reason):
         position = self._position_from_file_id(file_id)
@@ -599,8 +775,15 @@ class DataInventory():
             'reason': reason,
             'raw_unchanged': True,
         }
+        self._pending_changelog.append(event)
+
+    def _flush_changelog(self):
+        if not self._pending_changelog:
+            return
         with open(self._changelog_path(), 'a', encoding='utf-8') as wf:
-            wf.write(json.dumps(event) + '\n')
+            for event in self._pending_changelog:
+                wf.write(json.dumps(event) + '\n')
+        self._pending_changelog = []
 
     def _write_record(self, file_id, record):
         position = self._position_from_file_id(file_id)
@@ -610,12 +793,14 @@ class DataInventory():
         )
 
     @staticmethod
-    def _updated_record(record, *, columns=None, roles=None, conditions=None, tags=None):
+    def _updated_record(
+            record, *, sample=None, order=None, curve_type=None, subtype=None,
+            columns=None, roles=None, conditions=None, tags=None):
         return InventoryRecord(
-            sample=record.sample,
-            order=record.order,
-            curve_type=record.curve_type,
-            subtype=record.subtype,
+            sample=record.sample if sample is None else sample,
+            order=record.order if order is None else order,
+            curve_type=record.curve_type if curve_type is None else curve_type,
+            subtype=record.subtype if subtype is None else subtype,
             columns=record.columns if columns is None else columns,
             roles=record.roles if roles is None else roles,
             conditions=record.conditions if conditions is None else conditions,
@@ -653,6 +838,12 @@ class DataInventory():
         return self
 
     def set_condition(self, file_ids, key, value, unit='', kind='scalar', alias='', source='manual', reason=''):
+        metadata_keys = {'sample', 'order', 'type', 'subtype', 'tag'}
+        if key in metadata_keys:
+            raise KeyError(
+                f"{key} is record metadata, not a condition. "
+                f"Use set_record_field(file_ids, {key!r}, value, reason=...) instead."
+            )
         for file_id in check_iter(file_ids):
             record = self.record(file_id)
             conditions = dict(record.conditions)
@@ -663,6 +854,83 @@ class DataInventory():
             self._write_record(file_id, updated)
             self._log_record_edit('set_condition', file_id, f'conditions.{key}', old_value, asdict(conditions[key]), reason)
         return self
+
+    def set_condition_from_filename(
+            self, file_ids, key, token=None, pattern=None, unit='', source='filename_manual', reason='',
+            strip_unit=False):
+        if (token is None) == (pattern is None):
+            raise ValueError("Pass exactly one of token or pattern.")
+        compiled_pattern = re.compile(pattern) if pattern is not None else None
+        if compiled_pattern is not None and 'value' not in compiled_pattern.groupindex:
+            raise ValueError("pattern must contain a named value group, for example (?P<value>-?\\d+).")
+        for file_id in check_iter(file_ids):
+            condition_unit = unit
+            position = self._position_from_file_id(file_id)
+            filename = str(self.inventory.loc[position, 'filename'])
+            if token is not None:
+                tokens = filename.split('_')
+                try:
+                    value = tokens[int(token)]
+                except (IndexError, ValueError) as exc:
+                    raise IndexError(f"Can't read token {token} from filename {filename}.") from exc
+            else:
+                match = compiled_pattern.search(filename)
+                if match is None:
+                    raise ValueError(f"pattern did not match filename {filename}.")
+                value = match.group('value')
+                if not condition_unit and 'unit' in compiled_pattern.groupindex:
+                    condition_unit = match.group('unit')
+            value, condition_unit = self._normalize_filename_condition_value(key, value, condition_unit, strip_unit)
+            self.set_condition(file_id, key, value, unit=condition_unit, source=source, reason=reason)
+        return self
+
+    @classmethod
+    def _normalize_filename_condition_value(cls, key, value, unit='', strip_unit=False):
+        value = str(value)
+        if not strip_unit and unit:
+            return value, unit
+        inferred_unit = unit or cls._default_condition_unit_from_key(key)
+        if not strip_unit and inferred_unit == '':
+            return value, unit
+        parsed = cls._split_unit_suffix(value, inferred_unit)
+        if parsed is None:
+            return value, unit
+        parsed_value, parsed_unit = parsed
+        return parsed_value, unit or parsed_unit
+
+    @staticmethod
+    def _default_condition_unit_from_key(key):
+        defaults = {
+            'current': 'A',
+            'frequency': 'Hz',
+        }
+        return defaults.get(str(key).lower(), '')
+
+    @staticmethod
+    def _split_unit_suffix(value, expected_unit=''):
+        text = str(value).strip()
+        match = re.fullmatch(
+            r'(?:(?P<mode>ac|dc))?'
+            r'(?P<number>-?\d+(?:\.\d+)?)'
+            r'(?P<prefix>[munpka]?)'
+            r'(?P<unit>Hz|A|V|T|K)',
+            text,
+            re.IGNORECASE,
+        )
+        if match is None:
+            return None
+        unit = match.group('unit')
+        if expected_unit and unit.lower() != str(expected_unit).lower():
+            return None
+        canonical_units = {
+            'a': 'A',
+            'v': 'V',
+            't': 'T',
+            'k': 'K',
+            'hz': 'Hz',
+        }
+        canonical_unit = canonical_units[unit.lower()]
+        return match.group('number') + match.group('prefix').lower(), canonical_unit
 
     def set_role(self, file_ids, role, aliases, reason=''):
         for file_id in check_iter(file_ids):
@@ -704,6 +972,42 @@ class DataInventory():
             updated = self._updated_record(record, columns=columns)
             self._write_record(file_id, updated)
             self._log_record_edit('set_column_field', file_id, f'columns.{alias}.{field}', old_value, value, reason)
+        return self
+
+    def set_record_field(self, file_ids, key, value, reason=''):
+        editable_keys = {'sample', 'order', 'type', 'subtype', 'tag'}
+        if key not in editable_keys:
+            raise KeyError(
+                f"Unsupported record metadata field {key}. "
+                f"Use one of: {', '.join(sorted(editable_keys))}."
+            )
+        if key == 'tag':
+            return self.set_record_tag(file_ids, value, reason=reason)
+        for file_id in check_iter(file_ids):
+            position = self._position_from_file_id(file_id)
+            record = self.record(file_id)
+            new_value = str(value)
+            if key == 'sample':
+                old_value = record.sample
+                updated = self._updated_record(record, sample=new_value)
+                path = 'record.sample'
+            elif key == 'order':
+                old_value = record.order
+                updated = self._updated_record(record, order=new_value)
+                path = 'order'
+            elif key == 'type':
+                old_value = record.curve_type
+                updated = self._updated_record(record, curve_type=new_value)
+                path = 'type'
+            elif key == 'subtype':
+                old_value = record.subtype
+                updated = self._updated_record(record, subtype=new_value)
+                path = 'subtype'
+
+            if key in self.inventory.columns:
+                self.inventory.loc[position, key] = new_value
+            self._write_record(file_id, updated)
+            self._log_record_edit('set_record_field', file_id, path, old_value, new_value, reason)
         return self
 
     def set_record_tag(self, file_ids, tag, reason=''):
@@ -810,6 +1114,7 @@ class DataInventory():
             raise FileExistsError("Data inventory file already exists, can't override it.")"""
         self.inventory.astype(str).to_json(filepath, orient='records',lines=True)
         self._inventory_file_path = filepath
+        self._flush_changelog()
     
     def add_inventory(self, filedir=None):
         if filedir is None:
@@ -871,6 +1176,8 @@ class DataInventory():
                     return False
                 if str(getattr(condition, key)).lower() != str(value).lower():
                     return False
+            return True
+        if values_match(condition.value, expected, condition.unit):
             return True
         expected_text = str(expected).lower()
         return any(text.lower() == expected_text for text in cls._condition_text(condition))

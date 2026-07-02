@@ -3,6 +3,7 @@ import unittest
 import pandas as pd
 
 from data_analysis.basic.raw_data import RawData, RawDataColumn
+from data_analysis.quantity import PhysScalar
 
 
 class TestRawDataUnitOps(unittest.TestCase):
@@ -62,6 +63,40 @@ class TestRawDataUnitOps(unittest.TestCase):
         self.assertEqual(rd.data["half_voltage (mV)"].tolist(), [1.0, 2.0])
         col = rd._resolve_col("half_voltage")
         self.assertEqual(str(rd.columns.loc[col, "unit"]), "mV")
+
+    def test_unit_scalar_division_creates_resistance(self):
+        rd = RawData(pd.DataFrame({"voltage (mV)": [1, 2]}))
+
+        rd["resistance"] = rd["voltage"] / PhysScalar(1, "uA")
+
+        self.assertIn("resistance (kOhm)", rd.data.columns)
+        self.assertEqual(rd.data["resistance (kOhm)"].tolist(), [1.0, 2.0])
+        col = rd._resolve_col("resistance")
+        self.assertEqual(str(rd.columns.loc[col, "unit"]), "kOhm")
+
+    def test_unit_scalar_from_str_and_explicit_assignment_unit(self):
+        rd = RawData(pd.DataFrame({"voltage (mV)": [1, 2]}))
+        current = PhysScalar.from_str("1uA")
+
+        rd["resistance (Ohm)"] = rd["voltage"] / current
+
+        self.assertEqual(current.value, 1.0)
+        self.assertEqual(str(current.unit), "uA")
+        self.assertEqual(current.rvalue, 1e-6)
+        self.assertEqual(rd.data["resistance (Ohm)"].tolist(), [1000.0, 2000.0])
+
+    def test_unit_scalar_addition_requires_matching_dimension(self):
+        rd = RawData(pd.DataFrame({"voltage (mV)": [2, 4]}))
+
+        with self.assertRaises(TypeError):
+            rd["bad"] = rd["voltage"] + PhysScalar(1, "uA")
+
+    def test_unit_scalar_addition_converts_to_column_scale(self):
+        rd = RawData(pd.DataFrame({"voltage (mV)": [2, 4]}))
+
+        rd["offset_voltage"] = rd["voltage"] + PhysScalar(1, "V")
+
+        self.assertEqual(rd.data["offset_voltage (mV)"].tolist(), [1002.0, 1004.0])
 
     def test_plain_assignment_defaults_to_au_metadata(self):
         rd = RawData(pd.DataFrame({"voltage (mV)": [2, 4]}))
