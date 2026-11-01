@@ -96,6 +96,15 @@ class AbDataSeries(ABC):
     def __getattr__(self, name):
         return getattr(self.dataset, name)
 
+    def set_condition(self, file_ids, key, value, unit='', *, inventory=None,
+                      source='manual', reason='', save=False):
+        """Correct a scalar condition in the underlying dataset and inventory."""
+        self.dataset.set_condition(
+            file_ids, key, value, unit=unit, inventory=inventory,
+            source=source, reason=reason, save=save,
+        )
+        return self
+
     @property
     def picpath(self):
         return self._picpath

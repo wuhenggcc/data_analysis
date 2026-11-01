@@ -136,8 +136,68 @@ class RawData():
     def __init__(self, raw_data: pd.DataFrame, record=None) -> None:
         self.data = raw_data
         self._inventory_record = record
+        self._dataset_owner = None
+        self._dataset_file_id = None
+        self._add_elapsed_time()
         self._trim_columns()
         self._create_columns()
+
+    def _add_elapsed_time(self):
+        columns = parse_header_columns(self.data.columns)
+        if any(column.alias == 'etime' for column in columns):
+            return
+        timestamp = next((column for column in columns if column.kind == 'time' and column.alias == 'time'), None)
+        if timestamp is None:
+            return
+
+        unit = timestamp.unit or 's'
+        try:
+            time_unit = PhysUnit.from_str(unit)
+        except ValueError as exc:
+            raise ValueError(f'Invalid timestamp unit {unit!r}.') from exc
+        if time_unit.dimension != PhysUnit.from_str('s').dimension:
+            raise ValueError(f'Timestamp unit {unit!r} must be a time unit.')
+
+        values = self.data.iloc[:, timestamp.idx]
+        if pd.api.types.is_datetime64_any_dtype(values.dtype):
+            raise ValueError('Timestamp column must contain numeric values.')
+        try:
+            numeric = pd.to_numeric(values, errors='raise')
+        except (TypeError, ValueError) as exc:
+            raise ValueError('Timestamp column must contain numeric values.') from exc
+        elapsed = numeric - numeric.iloc[0] if not numeric.empty else pd.Series(
+            dtype=float, index=self.data.index,
+        )
+        self.data = self.data.copy()
+        self.data[f'elapsed_time ({unit})'] = elapsed
+
+    def set_condition(self, key, value, unit='', *, inventory=None, file_id=None,
+                      source='manual', reason='', save=False):
+        """Correct this file's scalar condition through its owning inventory."""
+        owner = self._dataset_owner() if self._dataset_owner is not None else None
+        if owner is not None:
+            if file_id is not None and file_id != self._dataset_file_id:
+                raise ValueError(
+                    f'RawData belongs to file_id {self._dataset_file_id!r}, not {file_id!r}.'
+                )
+            owner.set_condition(
+                self._dataset_file_id, key, value, unit=unit, inventory=inventory,
+                source=source, reason=reason, save=save,
+            )
+            return self
+
+        if inventory is None or file_id is None:
+            raise ValueError('Detached RawData requires both inventory and file_id.')
+        from data_analysis.initialization import DataInventory
+
+        if not isinstance(inventory, DataInventory):
+            raise TypeError('inventory must be a DataInventory instance.')
+        inventory.set_condition(
+            file_id, key, value, unit=unit, source=source, reason=reason,
+            save=save,
+        )
+        self._inventory_record = inventory.record(file_id)
+        return self
 
     @classmethod
     def from_file(cls, filepath, filename, title_line=0, data_line=1, dialect=None, record=None):

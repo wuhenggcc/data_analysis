@@ -84,7 +84,7 @@ def test_get_is_strict_and_rejects_incompatible_units():
         ds.get(temperature="10A")
 
 
-def test_get_copies_metadata_but_reuses_rawdata():
+def test_get_copies_metadata_and_rawdata():
     ds = _dataset()
 
     selected = ds.get(file_id="001")
@@ -93,7 +93,8 @@ def test_get_copies_metadata_but_reuses_rawdata():
 
     assert ds.meta["units"]["temperature"] == "K"
     assert ds.ds.loc[0, "subtype"] == "IVnnT"
-    assert selected.ds.loc[0, "data"] is ds.ds.loc[0, "data"]
+    assert selected.ds.loc[0, "data"] is not ds.ds.loc[0, "data"]
+    pd.testing.assert_frame_equal(selected.ds.loc[0, "data"].data, ds.ds.loc[0, "data"].data)
 
 
 def test_get_works_for_filepath_dataset_without_inventory(tmp_path):
@@ -108,14 +109,15 @@ def test_get_works_for_filepath_dataset_without_inventory(tmp_path):
     assert selected.ds["filename"].tolist() == ["sample"]
 
 
-def test_select_preserves_requested_order_and_shares_rawdata():
+def test_select_preserves_requested_order_and_copies_rawdata():
     ds = _dataset()
 
     selected = ds.select(["002", "001"])
 
     assert selected.ds.index.tolist() == [0, 1]
     assert selected.ds["file_id"].tolist() == ["002", "001"]
-    assert selected.ds.loc[0, "data"] is ds.ds.loc[1, "data"]
+    assert selected.ds.loc[0, "data"] is not ds.ds.loc[1, "data"]
+    pd.testing.assert_frame_equal(selected.ds.loc[0, "data"].data, ds.ds.loc[1, "data"].data)
     selected.meta["units"]["temperature"] = "mK"
     assert ds.meta["units"]["temperature"] == "K"
 

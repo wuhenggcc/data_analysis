@@ -93,6 +93,14 @@ fig, ax = ds.show(0, "v76ret", "v23xfh")
 ds.show_legend(ax)
 ```
 
+When a file contains `timestamp`, its loaded `RawData` also has an
+`elapsed_time` column: each value is measured from the first timestamp. Plot
+against its alias `etime`:
+
+```python
+fig, ax = ds.show(0, "etime", "v23xfh")
+```
+
 For files with many measured outputs, use the dynamic measure list:
 
 ```python
@@ -233,6 +241,51 @@ fig, ax = ds.shows(
     xunit="uA",
     yunit="mV",
 )
+```
+
+To multiply `v12` by 10 for both curves, create a derived column and plot it:
+
+```python
+ds.apply_raw_expr("v12_x10", lambda raw: raw["v12"] * 10, file_ids=[0, 1])
+fig, ax = ds.shows([0, 1], "i56set", "v12_x10")
+```
+
+To scale only the first curve, start from the original dataset and plot the
+derived column beside the second curve's unscaled `v12`:
+
+```python
+ds.apply_raw_expr("v12_x10", lambda raw: raw["v12"] * 10, file_ids=[0])
+fig, ax = ds.shows_array(
+    [0, 1],
+    ["i56set", "i56set"],
+    ["v12_x10", "v12"],
+    labels=["first x 10", "second"],
+)
+```
+
+The original `v12` values remain available in both cases. The derived column
+keeps the voltage unit because 10 is dimensionless.
+
+For AC measurements with X and Y components, calculate signal magnitude and
+phase for all selected rows. `R` is the magnitude, in the voltage unit of X;
+phase is `atan2(Y, X)` in degrees.
+
+```python
+ds.calculate_ac_polar(file_ids=[0, 1])
+fig_r, ax_r = ds.shows([0, 1], "i56set", "v23_R")
+fig_phase, ax_phase = ds.shows([0, 1], "i56set", "v23_phase")
+```
+
+Pairs are normally matched by measurement channel and harmonic. For custom
+column names, provide a result stem and the X/Y aliases:
+
+```python
+ds.calculate_ac_polar(
+    file_ids=[0, 1],
+    pairs={"signal": ("custom_x", "custom_y")},
+    data_key="data",
+)
+# The generated columns are signal_R and signal_phase.
 ```
 
 For dense parameter sweeps, replace a long legend with a physical-symbol
@@ -491,7 +544,56 @@ di.set_record_tag(file_id, "checked")
 di.save_inventory()
 ```
 
+To correct a condition in both the inventory and an already-loaded `DataSet`,
+pass the dataset to `set_condition()`. A combined value such as `"300mT"` is
+accepted; `save=True` immediately writes the inventory JSON and changelog to
+the inventory's configured location.
+
+```python
+ds = DataSet.from_inventory(di)
+di.set_condition("010", "field", "300mT", dataset=ds, save=True,
+                 reason="corrected field")
+
+# Equivalent direct entry points for the same inventory-backed correction:
+ds.set_condition("010", "field", "1T", save=True, reason="corrected field")
+rd = ds.ds.loc[ds._position_from_file_id("010"), "data"]
+rd.set_condition("temperature", "300mK", save=True)
+
+iv = ds.as_series("IV", base="field")
+iv.set_condition("010", "field", "1T", save=True)
+```
+
+The `DataSet` field value and its `RawData` inventory-record metadata are
+updated. Measured field samples and raw `.dat` files are not changed. Without
+`save=True`, the edit remains in memory until `di.save_inventory()` is called.
+`DataSet.from_inventory(di)` retains the inventory link in selected and copied
+datasets. Datasets made from a DataFrame or files need `inventory=di` on each
+direct call. An independent `RawData` (including one returned by `take_rows()`)
+also needs `file_id` and updates only its own record snapshot:
+
+```python
+ds.set_condition("010", "field", "1T", inventory=di)
+rd.take_rows([0, 1]).set_condition("field", "1T", inventory=di, file_id="010")
+```
+
+Series wrappers also expose `set_condition()` directly and return the series
+for chaining. With `ds.as_series(..., copy=True)`, the correction updates the
+series' copied dataset and the inventory; the original dataset stays unchanged.
+
 ### Filename Condition Corrections
+
+Temperature and field tokens support SI prefixes `m`, `u`, `n`, `p`, `k`, and
+`a`. For example, `t300m` means 300 mK, `f200m` means 200 mT, and `f20u`
+means 20 microtesla. Explicit units also work: `t300mK`, `300mK`, and `f20uT`.
+Signed decimal values such as `f-2.5m` are supported. Use `t2kK` or `2kK` for
+kilokelvin; `t2K` continues to mean 2 kelvin.
+
+Refresh previously cached filename conditions and save the updated inventory:
+
+```python
+di.analyze_filename()
+di.save_inventory()
+```
 
 Use conditions for scalar values that describe a whole file, even if the key is
 not one of the standard fields. For example, a fixed gate value or a bottom gate

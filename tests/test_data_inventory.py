@@ -254,6 +254,11 @@ def test_changelog_is_deferred_until_save_and_not_duplicated(tmp_path):
         ("dev_003_IVgateT_I16_V76(gate)_V23_300K_f-3T", "300", "-3"),
         ("dev_004_IVgateT_I16_V76(gate)_V23_300K_1T", "300", "1"),
         ("dev_005_IVgateT_I16_V76(gate)_V23_t-5_1mT", "-5", "1m"),
+        ("dev_006_IVgateT_I16_V76(gate)_V23_t300m_f200m", "300m", "200m"),
+        ("dev_007_IVgateT_I16_V76(gate)_V23_t300mK_f20uT", "300m", "20u"),
+        ("dev_008_IVgateT_I16_V76(gate)_V23_300mK_f-2.5m", "300m", "-2.5m"),
+        ("dev_009_IVgateT_I16_V76(gate)_V23_t-2.5u_20uT", "-2.5u", "20u"),
+        ("dev_010_IVgateT_I16_V76(gate)_V23_2kK_f20u", "2k", "20u"),
     ],
 )
 def test_filename_conditions_are_separate_from_measured_header_columns(tmp_path, filename, temperature, field):
@@ -285,6 +290,32 @@ def test_dataset_uses_filename_temperature_and_field_conditions(tmp_path):
     assert str(ds.ds.loc[0, "field"].scale) == "m"
     assert ds.ds.loc[0, "idx_temperature"] == 4
     assert ds.ds.loc[0, "idx_field"] == 5
+
+
+@pytest.mark.parametrize("prefix", ["m", "u", "n", "p", "k", "a"])
+def test_si_prefixed_filename_conditions_load_and_filter(tmp_path, prefix):
+    from data_analysis.quantity import PhysNum
+
+    temperature = f"t300{prefix}" + ("K" if prefix == "k" else "")
+    filename = f"dev_001_IVgateT_I16_V76(gate)_V23_{temperature}_f20{prefix}"
+    di, _, _ = _inventory(tmp_path, [filename])
+    record = di.record("001")
+
+    assert record.conditions["temperature"].value == f"300{prefix}"
+    assert record.conditions["field"].value == f"20{prefix}"
+    assert record.conditions["temperature"].unit == "K"
+    assert record.conditions["field"].unit == "T"
+    assert record.conditions["temperature_measured"].alias == "tmeas"
+    assert record.conditions["field_measured"].alias == "fmeas"
+
+    ds = DataSet.from_inventory(di)
+    assert str(ds.ds.loc[0, "temperature"].scale) == prefix
+    assert str(ds.ds.loc[0, "field"].scale) == prefix
+    for key, value, unit in (("temperature", "300", "K"), ("field", "20", "T")):
+        numeric_value = PhysNum.from_str(value + prefix).rvalue
+        query = f"{numeric_value:.20f}{unit}"
+        assert di.get(condition={key: query}).inventory["file_id"].tolist() == ["001"]
+        assert ds.get(**{key: query}).ds["file_id"].tolist() == ["001"]
 
 
 def test_record_helpers_accept_single_and_iterable_file_ids(tmp_path):

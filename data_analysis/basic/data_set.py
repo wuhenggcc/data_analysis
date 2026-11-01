@@ -4,6 +4,8 @@ import os
 import re
 import inspect
 import copy as copy_module
+import weakref
+from collections.abc import Mapping
 from numbers import Real
 import matplotlib.font_manager as fm
 import matplotlib.pyplot as plt
@@ -47,9 +49,10 @@ class _DataSetRowContext:
 
 
 class DataSet():
-    def __init__(self, data_set, metadata=None) -> None:
+    def __init__(self, data_set, metadata=None, *, inventory=None) -> None:
         #print('init ds')
         self.data_set = data_set
+        self._inventory = inventory
         self._init_columns()
         """if 'default_color' not in self.data_set.columns:
             self.data_set.insert(len(self.data_set.columns), 'default_color', self.colors)"""
@@ -59,6 +62,39 @@ class DataSet():
             self._meta = metadata
         self._set_info_columns()
         self._create_column_metadata()
+        self._bind_raw_data()
+
+    def _bind_raw_data(self):
+        if 'file_id' not in self.data_set.columns:
+            return
+        owner = weakref.ref(self)
+        for position in self.data_set.index:
+            file_id = self.data_set.at[position, 'file_id']
+            if pd.isna(file_id):
+                continue
+            for column in self.data_set.columns:
+                raw = self.data_set.at[position, column]
+                if isinstance(raw, RawData):
+                    previous_owner = (
+                        raw._dataset_owner() if raw._dataset_owner is not None else None
+                    )
+                    if previous_owner is not None and (
+                        previous_owner is not self or raw._dataset_file_id != file_id
+                    ):
+                        raw = copy_module.deepcopy(raw)
+                        self.data_set.at[position, column] = raw
+                    raw._dataset_owner = owner
+                    raw._dataset_file_id = file_id
+
+    @staticmethod
+    def _copy_frame_with_raw_data(frame):
+        copied = frame.copy(deep=True)
+        for position in copied.index:
+            for column in copied.columns:
+                raw = copied.at[position, column]
+                if isinstance(raw, RawData):
+                    copied.at[position, column] = copy_module.deepcopy(raw)
+        return copied
 
     def _set_info_columns(self):
         preferred = [
@@ -100,6 +136,7 @@ class DataSet():
     @classmethod
     def from_inventory(cls, data_inventory):
         #print("from_inventory")
+        inventory = data_inventory if isinstance(data_inventory, DataInventory) else None
         if isinstance(data_inventory, DataInventory):
             data_inventory = data_inventory.inventory
         data_inventory = data_inventory.astype(object)
@@ -117,7 +154,7 @@ class DataSet():
             )
         meta = DataSet._init_meta()
         meta['units'].update(cls._condition_units_from_inventory(data_inventory))
-        return cls(data_inventory.reset_index(drop=True), meta)
+        return cls(data_inventory.reset_index(drop=True), meta, inventory=inventory)
 
     def as_series(self, kind=None, base=None, copy=False, **kwargs):
         from data_analysis.curves.registry import resolve_series
@@ -125,8 +162,25 @@ class DataSet():
         series_class, inferred_base = resolve_series(self, kind=kind, base=base)
         target = self
         if copy:
-            target = DataSet(self.data_set.copy(deep=True), copy_module.deepcopy(self.meta))
+            target = DataSet(
+                self._copy_frame_with_raw_data(self.data_set),
+                copy_module.deepcopy(self.meta), inventory=self._inventory,
+            )
         return series_class(target, base or inferred_base, **kwargs)
+
+    def set_condition(self, file_ids, key, value, unit='', *, inventory=None,
+                      source='manual', reason='', save=False):
+        """Correct a scalar inventory condition and synchronize this dataset."""
+        inventory = inventory if inventory is not None else self._inventory
+        if inventory is None:
+            raise ValueError('DataSet has no inventory context; pass inventory=DataInventory(...).')
+        if not isinstance(inventory, DataInventory):
+            raise TypeError('inventory must be a DataInventory instance.')
+        inventory.set_condition(
+            file_ids, key, value, unit=unit, source=source, reason=reason,
+            dataset=self, save=save,
+        )
+        return self
 
     def auto_plot(self, kind=None, base=None, copy=False, **kwargs):
         series = self.as_series(kind=kind, base=base, copy=copy)
@@ -930,6 +984,44 @@ class DataSet():
             self.data_set.loc[position,'label'] = label
         self._set_or_add_column_metadata('label')
 
+    def create_labels_from_filename(self, segments, separator='_', file_ids=None):
+        """Build row labels from selected underscore-separated filename segments."""
+        if 'filename' not in self.data_set.columns:
+            raise KeyError("Can't create labels from filenames without a 'filename' column.")
+        if not isinstance(segments, (slice, tuple, list, range)):
+            raise TypeError('segments must be a sequence of indices or a slice.')
+
+        positions = self._positions_from_file_ids(file_ids)
+        labels = []
+        for position in positions:
+            filename = self.data_set.at[position, 'filename']
+            file_id = self.data_set.at[position, 'file_id'] if 'file_id' in self.data_set.columns else position
+            if not isinstance(filename, str):
+                raise ValueError(f"Filename for file_id {file_id!r} must be a string; got {filename!r}.")
+            parts = filename.split('_')
+            if isinstance(segments, slice):
+                selected = parts[segments]
+            else:
+                selected = []
+                for index in segments:
+                    try:
+                        selected.append(parts[index])
+                    except IndexError as exc:
+                        raise IndexError(
+                            f"Filename segment {index} is out of range for file_id {file_id!r}, "
+                            f"filename {filename!r}."
+                        ) from exc
+            if not selected:
+                raise ValueError(
+                    f"No filename segments selected for file_id {file_id!r}, "
+                    f"filename {filename!r}."
+                )
+            labels.append(separator.join(selected))
+
+        for position, label in zip(positions, labels):
+            self.data_set.at[position, 'label'] = label
+        self._set_or_add_column_metadata('label')
+
     def _check_xyshifts(self, positions, **kwargs):
         count = len(positions)
         xshift = kwargs.pop('xshift', 0)
@@ -1048,6 +1140,122 @@ class DataSet():
             result_name=idx_key,
             catches=(KeyError, TypeError, ValueError),
         )
+
+    def calculate_ac_polar(self, file_ids=None, pairs=None, data_key=None):
+        """Add AC magnitude and phase columns for X/Y measurement pairs."""
+        if pairs is not None:
+            if not isinstance(pairs, Mapping) or not pairs:
+                raise ValueError('pairs must map result stems to (x, y) aliases.')
+            seen_stems = set()
+            for stem, columns in pairs.items():
+                if not isinstance(stem, str) or not re.fullmatch(r'[A-Za-z][A-Za-z0-9_]*', stem):
+                    raise ValueError(f'Invalid AC result stem {stem!r}.')
+                if stem.lower() in seen_stems:
+                    raise ValueError(f'Duplicate AC result stem {stem!r}.')
+                seen_stems.add(stem.lower())
+                if not isinstance(columns, (tuple, list)) or len(columns) != 2:
+                    raise ValueError(f'AC pair {stem!r} must contain exactly (x, y).')
+
+        positions = self._positions_from_file_ids(file_ids)
+        pending = []
+        for position in positions:
+            context = f'row {position}{self._raw_expr_context(position)}'
+            try:
+                raw = self._raw_data_at(position, data_key)
+                row_pairs = dict(pairs) if pairs is not None else self._auto_ac_pairs(raw)
+                for stem, (x_alias, y_alias) in row_pairs.items():
+                    xcol = raw._resolve_col(x_alias)
+                    ycol = raw._resolve_col(y_alias)
+                    if xcol == ycol:
+                        raise ValueError(f'AC pair {stem!r} uses the same column twice.')
+                    xunit = raw.columns.loc[xcol, 'unit']
+                    yunit = raw.columns.loc[ycol, 'unit']
+                    if xunit.dimension != yunit.dimension:
+                        raise TypeError(f'AC pair {stem!r} has incompatible units ({xunit}, {yunit}).')
+                    x = raw.data.iloc[:, xcol].to_numpy(dtype=float)
+                    y = raw.data.iloc[:, ycol].to_numpy(dtype=float) * (
+                        yunit.scale.ratio / xunit.scale.ratio
+                    )
+                    magnitude = pd.Series(np.hypot(x, y), index=raw.data.index)
+                    phase = np.degrees(np.arctan2(y, x))
+                    phase[~np.isfinite(x) | ~np.isfinite(y) | ((x == 0) & (y == 0))] = np.nan
+                    pending.append((position, raw, stem, xunit, magnitude,
+                                    pd.Series(phase, index=raw.data.index)))
+            except (KeyError, TypeError, ValueError) as exc:
+                raise type(exc)(f'Cannot calculate AC polar for {context}: {exc}') from exc
+
+        if not pending:
+            raise ValueError('No complete AC X/Y pairs found in the selected DataSet rows.')
+
+        index_keys = {
+            key for _, _, stem, _, _, _ in pending
+            for key in (f'idx_{stem}_R', f'idx_{stem}_phase')
+        }
+        for key in sorted(index_keys):
+            self._ensure_object_column(key, info=True)
+
+        results = {}
+        for position, raw, stem, unit, magnitude, phase in pending:
+            r_key = f'{stem}_R'
+            phase_key = f'{stem}_phase'
+            raw[f'{r_key} ({unit})'] = magnitude
+            raw[f'{phase_key} (deg)'] = phase
+            r_col = raw._resolve_col(r_key)
+            phase_col = raw._resolve_col(phase_key)
+            self.data_set.at[position, f'idx_{r_key}'] = r_col
+            self.data_set.at[position, f'idx_{phase_key}'] = phase_col
+            results.setdefault(position, {})[f'idx_{r_key}'] = r_col
+            results[position][f'idx_{phase_key}'] = phase_col
+        return pd.DataFrame.from_dict(results, orient='index')
+
+    @staticmethod
+    def _auto_ac_pairs(raw):
+        from data_analysis.curves.plot_recipes import pair_measure_aliases
+
+        grouped = {}
+        used = set()
+        for _, column in raw.columns.iterrows():
+            if (column['kind'] != 'voltage_measure'
+                    or column['component'] not in ('x', 'y')
+                    or not column['channel']):
+                continue
+            group = (str(column['channel']), str(column['harmonic']))
+            grouped.setdefault(group, {}).setdefault(column['component'], []).append(column['alias'])
+
+        result = {}
+        for (channel, harmonic), components in grouped.items():
+            if len(components.get('x', [])) != 1 or len(components.get('y', [])) != 1:
+                raise ValueError(f'Incomplete or ambiguous AC X/Y pair for channel {channel}{harmonic}.')
+            stem = f'v{channel}{harmonic}'
+            x_alias, y_alias = components['x'][0], components['y'][0]
+            result[stem] = (x_alias, y_alias)
+            used.update((x_alias, y_alias))
+
+        fallback = {}
+        for alias in raw.measures:
+            if alias in used:
+                continue
+            lower = str(alias).lower()
+            for suffix in ('xfoh', 'yfoh', 'xfh', 'yfh', 'xsh', 'ysh', 'xth', 'yth', 'x', 'y'):
+                if lower.endswith(suffix):
+                    harmonic = suffix[1:]
+                    stem = (lower[:-len(suffix)] + harmonic).rstrip('_')
+                    fallback.setdefault(stem, {}).setdefault(suffix[0], []).append(alias)
+                    break
+
+        known_pairs = set(pair_measure_aliases(raw.measures))
+        for stem, components in fallback.items():
+            if len(components.get('x', [])) != 1 or len(components.get('y', [])) != 1:
+                raise ValueError(f'Incomplete or ambiguous AC X/Y pair for {stem}.')
+            x_alias, y_alias = components['x'][0], components['y'][0]
+            if (x_alias, y_alias) not in known_pairs and not (
+                str(x_alias).lower().endswith(('xfh', 'xth'))
+            ):
+                raise ValueError(f'Cannot pair AC aliases {x_alias!r} and {y_alias!r}.')
+            if stem in result:
+                raise ValueError(f'Duplicate AC result stem {stem!r}.')
+            result[stem] = (x_alias, y_alias)
+        return result
 
     @staticmethod
     def _raw_expr_arity(expr):
@@ -1441,8 +1649,10 @@ class DataSet():
         return self._subset(self.data_set.index[mask])
 
     def _subset(self, positions):
-        subset = self.data_set.loc[list(positions)].copy(deep=True).reset_index(drop=True)
-        return DataSet(subset, copy_module.deepcopy(self._meta))
+        subset = self._copy_frame_with_raw_data(
+            self.data_set.loc[list(positions)]
+        ).reset_index(drop=True)
+        return DataSet(subset, copy_module.deepcopy(self._meta), inventory=self._inventory)
 
     def select(self, file_ids):
         """Return rows for file IDs in caller-specified order."""
