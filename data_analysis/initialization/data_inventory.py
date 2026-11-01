@@ -9,7 +9,7 @@ from dataclasses import asdict, dataclass
 
 from data_analysis.general import check_iter
 from data_analysis.general.column_alias import HeaderColumn, parse_header_columns, alias_map
-from data_analysis.quantity import values_match
+from data_analysis.quantity import PhysNum, PhysScalar, PhysUnit, values_match
 
 
 @dataclass(frozen=True)
@@ -97,6 +97,7 @@ class DataInventory():
         self._inventory_file_path = inventory_path
         self._pending_changelog = []
         self.history_replay_errors = []
+        self._root = self
     
 
     @classmethod
@@ -503,6 +504,13 @@ class DataInventory():
             match = re.match(r'^(?P<value>-?\d+(?:\.\d+)?)K$', info, re.IGNORECASE)
             if match:
                 return match.group('value')
+            for pattern in (
+                r'^t(?P<value>-?\d+(?:\.\d+)?)(?P<scale>[munpka])(?:K)?$',
+                r'^(?P<value>-?\d+(?:\.\d+)?)(?P<scale>[munpka])K$',
+            ):
+                match = re.match(pattern, info, re.IGNORECASE)
+                if match:
+                    return match.group('value') + match.group('scale').lower()
         return ''
 
     @staticmethod
@@ -837,23 +845,125 @@ class DataInventory():
             self._log_record_edit('rename_alias', file_id, f'columns.{old_alias}', old_value, new_column, reason)
         return self
 
-    def set_condition(self, file_ids, key, value, unit='', kind='scalar', alias='', source='manual', reason=''):
+    def set_condition(self, file_ids, key, value, unit='', kind='scalar', alias='', source='manual', reason='',
+                      *, dataset=None, save=False):
         metadata_keys = {'sample', 'order', 'type', 'subtype', 'tag'}
         if key in metadata_keys:
             raise KeyError(
                 f"{key} is record metadata, not a condition. "
                 f"Use set_record_field(file_ids, {key!r}, value, reason=...) instead."
             )
-        for file_id in check_iter(file_ids):
-            record = self.record(file_id)
+        if dataset is not None and kind != 'scalar':
+            raise ValueError('dataset synchronization only supports scalar conditions.')
+        root = self._root
+        selected_ids = list(dict.fromkeys(check_iter(file_ids)))
+        for file_id in selected_ids:
+            self._position_from_file_id(file_id)
+            root._position_from_file_id(file_id)
+
+        dataset_positions = {}
+        if dataset is not None:
+            from data_analysis.basic import DataSet
+
+            if not isinstance(dataset, DataSet):
+                raise TypeError('dataset must be a DataSet instance.')
+            if 'file_id' not in dataset.ds.columns:
+                raise KeyError('dataset must have a file_id column for synchronization.')
+            dataset_positions = {
+                file_id: dataset._position_from_file_id(file_id) for file_id in selected_ids
+            }
+
+        if kind == 'scalar':
+            preferred_unit = dataset.meta.get('units', {}).get(key, '') if dataset is not None else ''
+            value, unit = root._normalize_scalar_condition(
+                key, value, unit, require_numeric=dataset is not None, preferred_unit=preferred_unit,
+            )
+        condition = QuantityInfo(kind=kind, alias=alias, value=str(value), unit=str(unit), source=source)
+        updates = []
+        for file_id in selected_ids:
+            record = root.record(file_id)
             conditions = dict(record.conditions)
             old_condition = conditions.get(key)
             old_value = asdict(old_condition) if old_condition is not None else None
-            conditions[key] = QuantityInfo(kind=kind, alias=alias, value=str(value), unit=unit, source=source)
+            conditions[key] = condition
             updated = self._updated_record(record, conditions=conditions)
-            self._write_record(file_id, updated)
-            self._log_record_edit('set_condition', file_id, f'conditions.{key}', old_value, asdict(conditions[key]), reason)
+            updates.append((file_id, old_value, updated))
+
+        for file_id, old_value, updated in updates:
+            root._write_record(file_id, updated)
+            if self is not root:
+                self._write_record(file_id, updated)
+            root._log_record_edit('set_condition', file_id, f'conditions.{key}', old_value, asdict(condition), reason)
+            if dataset is not None:
+                self._sync_condition_dataset(dataset, dataset_positions[file_id], key, condition, updated)
+        if save:
+            root.save_inventory()
         return self
+
+    def _normalize_scalar_condition(self, key, value, unit, *, require_numeric=False, preferred_unit=''):
+        defaults = {'temperature': 'K', 'field': 'T', 'current': 'A', 'voltage': 'V', 'frequency': 'Hz'}
+        target_text = defaults.get(key, '') or preferred_unit
+        if not target_text:
+            for file_id in reversed(self.inventory['file_id'].tolist()):
+                existing = self.record(file_id).conditions.get(key)
+                if existing is not None and existing.kind == 'scalar' and existing.unit:
+                    target_text = existing.unit
+                    break
+        text = str(value).strip()
+        explicit_unit = str(unit)
+        scalar = None
+        try:
+            scalar = PhysScalar.from_str(text)
+        except ValueError:
+            pass
+        expected = PhysUnit.from_str(target_text or explicit_unit) if target_text or explicit_unit else None
+        if scalar is not None and (expected is None or scalar.unit.dimension == expected.dimension):
+            supplied = scalar.unit
+            physical_value = scalar.rvalue
+            plain_number = False
+        else:
+            try:
+                number = PhysNum.from_str(text)
+            except ValueError:
+                if scalar is not None and expected is not None:
+                    raise TypeError(f"Condition {key!r} has incompatible units ({scalar.unit}, {expected}).")
+                if require_numeric:
+                    raise ValueError(f"Scalar condition {key!r} requires a numeric physical value: {value!r}.")
+                return text, explicit_unit
+            plain_number = True
+            supplied = PhysUnit.from_str(explicit_unit or target_text) if explicit_unit or target_text else None
+            physical_value = number.rvalue * supplied.scale.ratio if supplied is not None else None
+        if explicit_unit:
+            declared = PhysUnit.from_str(explicit_unit)
+            if supplied is not None and supplied.dimension != declared.dimension:
+                raise TypeError(f"Condition {key!r} has incompatible units ({supplied}, {declared}).")
+        target_text = target_text or explicit_unit or (str(supplied) if supplied is not None else '')
+        if not target_text:
+            if require_numeric:
+                raise ValueError(f"Scalar condition {key!r} needs a physical unit.")
+            return text, ''
+        target = PhysUnit.from_str(target_text)
+        if supplied is not None and supplied.dimension != target.dimension:
+            raise TypeError(f"Condition {key!r} has incompatible units ({supplied}, {target}).")
+        if plain_number and supplied == target:
+            return text, target_text
+        return format(physical_value / target.scale.ratio, '.15g'), target_text
+
+    @staticmethod
+    def _sync_condition_dataset(dataset, position, key, condition, record):
+        from data_analysis.basic import RawData
+
+        dataset._ensure_object_column(key, info=True)
+        dataset.ds.at[position, key] = dataset._condition_to_row_value(condition)
+        if condition.unit:
+            dataset.meta.setdefault('units', {})[key] = condition.unit
+        dataset._set_or_add_column_metadata(key, unit=condition.unit or None)
+        dataset._ensure_object_column('record')
+        dataset.ds.at[position, 'record'] = DataInventory._record_to_json(record)
+        for column in dataset.ds.columns:
+            raw = dataset.ds.at[position, column]
+            if isinstance(raw, RawData):
+                raw._inventory_record = record
 
     def set_condition_from_filename(
             self, file_ids, key, token=None, pattern=None, unit='', source='filename_manual', reason='',
@@ -1105,11 +1215,12 @@ class DataInventory():
 
     def save_inventory(self, filedir=None):
         if filedir is None:
-            temppath = os.getcwd()
-            filedir = os.path.join(temppath, 'data_inventory')
+            filepath = self._inventory_file_path or self._inventory_path()
+        else:
+            filepath = os.path.join(filedir, 'data_inventory.json')
+        filedir = os.path.dirname(filepath)
         if not os.path.exists(filedir):
             os.makedirs(filedir)
-        filepath = os.path.join(filedir, 'data_inventory.json')
         """if os.path.exists(filepath):
             raise FileExistsError("Data inventory file already exists, can't override it.")"""
         self.inventory.astype(str).to_json(filepath, orient='records',lines=True)
@@ -1177,7 +1288,13 @@ class DataInventory():
                 if str(getattr(condition, key)).lower() != str(value).lower():
                     return False
             return True
-        if values_match(condition.value, expected, condition.unit):
+        actual = condition.value
+        if condition.kind == 'scalar' and condition.unit:
+            try:
+                actual = PhysNum.from_str(actual)
+            except (TypeError, ValueError):
+                pass
+        if values_match(actual, expected, condition.unit):
             return True
         expected_text = str(expected).lower()
         return any(text.lower() == expected_text for text in cls._condition_text(condition))
@@ -1222,7 +1339,9 @@ class DataInventory():
                             self._condition_matches(record.conditions.get(condition_key), expected)
                     )
                     tempinventory = tempinventory.loc[tempinventory.index.intersection(mask[mask].index)]
-        return DataInventory(tempinventory, self._inventory_file_path)
+        selected = DataInventory(tempinventory, self._inventory_file_path)
+        selected._root = self._root
+        return selected
 
     def drop(self, file_ids):
         positions = self._positions_from_file_ids(file_ids)
@@ -1232,7 +1351,9 @@ class DataInventory():
     
     def select(self, file_ids):
         positions = self._positions_from_file_ids(file_ids)
-        return DataInventory(self.inventory.loc[positions,:], self._inventory_file_path)
+        selected = DataInventory(self.inventory.loc[positions,:], self._inventory_file_path)
+        selected._root = self._root
+        return selected
     
     def __repr__(self) -> str:
         return "DataInventory Instance"

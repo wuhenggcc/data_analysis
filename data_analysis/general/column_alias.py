@@ -39,6 +39,8 @@ def parse_header_column(idx, raw_header):
 
     if name == 'timestamp':
         return HeaderColumn(idx, raw_header, 'time', 'time', unit)
+    if name == 'elapsed_time':
+        return HeaderColumn(idx, raw_header, 'etime', 'time', unit)
     if name == 'temperature':
         return HeaderColumn(idx, raw_header, 'tmeas', 'temperature_measured', unit or 'K')
     if name == 'field':
