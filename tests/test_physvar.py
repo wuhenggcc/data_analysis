@@ -1,6 +1,6 @@
 import unittest
 
-from data_analysis.quantity import PhysNum, PhysUnit, PhysVar, Scale
+from data_analysis.units import PhysNum, PhysUnit, PhysVar, Scale
 
 
 class TestPhysVar(unittest.TestCase):
@@ -97,5 +97,5 @@ class TestPhysVar(unittest.TestCase):
         self.assertEqual(subtract.rvalue, 1000)
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     unittest.main()

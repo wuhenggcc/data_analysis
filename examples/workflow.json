@@ -1,0 +1,10 @@
+{
+  "selection": {"file_ids": ["001", "002"]},
+  "protocols": [
+    {
+      "name": "mapping",
+      "parameters": {"base": "temperature", "measures": ["v23xfh"]}
+    }
+  ],
+  "export": {"directory": "results/example", "formats": ["png", "pdf"], "dpi": 150}
+}

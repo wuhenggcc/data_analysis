@@ -1,6 +1,6 @@
 import unittest
 
-from data_analysis.quantity import Scale
+from data_analysis.units import Scale
 
 
 class TestScale(unittest.TestCase):
@@ -48,5 +48,5 @@ class TestScale(unittest.TestCase):
         self.assertEqual(result.scale, "m")
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     unittest.main()

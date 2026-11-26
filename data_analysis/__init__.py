@@ -1,19 +1,29 @@
-from .curves import (
-    MappingData, LPRH, SecondHarmonic, IVSeries, IVnnSeries,
-    Vtime, PeakFinder, PeakPlotter, IV2p, IV4p, RHSeries,
-    PeakSeries, VISeries, register_series, register_series_type,
-    register_auto_plot_strategy, PlotRecipe, SingleRowMeasures,
-    AllRowsByMeasure, PairMeasuresByRow, AllMeasuresByRow
+"""Measurement discovery and analysis with explicit, typed workflows.
+
+Importing the package does not import Matplotlib or alter plotting defaults.
+"""
+
+from .catalog import Catalog
+from .model import (
+    Column,
+    ColumnCondition,
+    DomainError,
+    Measurement,
+    MeasurementRecord,
+    ScalarCondition,
+    Selection,
+    Source,
 )
-from .basic import (
-    DataSet, RawData, SweepSegment, AbDataSeries
-)
-from .initialization import (
-    DataInventory, PeakInventory
-)
-from .general import (
-    NATURE_AXIS_LABEL_SIZE, NATURE_DOUBLE_COLUMN_FIGSIZE, NATURE_DPI,
-    NATURE_LEGEND_SIZE, NATURE_LINE_WIDTH, NATURE_PANEL_LABEL_SIZE,
-    NATURE_SINGLE_COLUMN_FIGSIZE, NATURE_TICK_LABEL_SIZE, axes_default,
-    make_colors,
-)
+
+__version__ = "0.2.0"
+__all__ = [
+    "Catalog",
+    "Column",
+    "ColumnCondition",
+    "DomainError",
+    "Measurement",
+    "MeasurementRecord",
+    "ScalarCondition",
+    "Selection",
+    "Source",
+]

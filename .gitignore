@@ -164,3 +164,4 @@ test.ipynb
 example_datafiles/*
 example_*/*
 .tmp/
+results/
